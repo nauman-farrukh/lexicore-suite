@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from "react";
 import { InvoiceGenerator } from "../components/billing/InvoiceGenerator";
 import { ClientStatusTracker } from "../components/portal/ClientStatusTracker";
-import { PillarsComparisonMatrix } from "../components/showcase/PillarsComparisonMatrix";
 import { LicenseGate } from "../components/auth/LicenseGate";
 import { UserNav } from "../components/auth/UserNav";
 import { MultiUserAuthModal } from "../components/auth/MultiUserAuthModal";
@@ -25,11 +24,10 @@ import {
   Printer,
   Terminal,
   UserCheck,
-  Layers,
 } from "lucide-react";
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"billing" | "portal" | "matrix" | "diagnostics">("matrix");
+  const [activeTab, setActiveTab] = useState<"billing" | "portal" | "diagnostics">("billing");
   const [activeLicense, setActiveLicense] = useState<LicenseInfo | null>(null);
 
   // Multi-User State
@@ -106,19 +104,6 @@ export default function Home() {
             <div className="flex flex-wrap items-center gap-3">
               {/* Mode Switcher Tabs */}
               <div className="flex items-center bg-slate-900/90 p-1.5 rounded-2xl border border-white/10 shadow-inner">
-                {/* Executive Comparison Matrix Tab */}
-                <button
-                  onClick={() => setActiveTab("matrix")}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-                    activeTab === "matrix"
-                      ? "bg-gradient-to-r from-cyan-600 to-indigo-600 text-white shadow-md shadow-cyan-600/30 border border-white/10"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Clio vs Lexicore Matrix</span>
-                </button>
-
                 {/* Firm Staff Tab: Only show if not scoped to Client User */}
                 {!isClientRole && (
                   <button
@@ -170,25 +155,19 @@ export default function Home() {
             </div>
           </div>
 
-          {/* AI Metrics & SaaS Value Pillars Ribbon */}
+          {/* AI Metrics & Operational Status Ribbon */}
           <div className="border-t border-white/5 bg-slate-950/40 px-4 sm:px-6 py-1.5 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-4 max-w-7xl mx-auto">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3 h-3 text-cyan-400" />
-                <span>Pillar A:</span>
-                <span className="font-mono text-cyan-300">AI Pre-Flight & PII Masking</span>
+                <Zap className="w-3 h-3 text-amber-400" />
+                <span>Inference Engine:</span>
+                <span className="font-mono text-slate-200">Gemini 2.5 Flash Multimodal</span>
               </div>
               <span className="text-slate-700 hidden sm:inline">•</span>
               <div className="flex items-center gap-1.5">
-                <Printer className="w-3 h-3 text-indigo-400" />
-                <span>Pillar B:</span>
-                <span className="font-mono text-indigo-300">Tray Routing (Letter/Legal) & Batch Spooler</span>
-              </div>
-              <span className="text-slate-700 hidden sm:inline">•</span>
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3 h-3 text-emerald-400" />
-                <span>Pillar C:</span>
-                <span className="font-mono text-emerald-300">6-Min Timer & Strict IOLTA Escrow</span>
+                <Printer className="w-3 h-3 text-cyan-400" />
+                <span>Hardware Spooler:</span>
+                <span className="font-mono text-emerald-400">Tauri 2.0 (GDI / CUPS)</span>
               </div>
             </div>
             <div className="flex items-center gap-3">
@@ -206,9 +185,6 @@ export default function Home() {
 
         {/* Main Tab Content */}
         <div className="flex-1 py-8 px-4 sm:px-6 max-w-7xl mx-auto w-full">
-          {activeTab === "matrix" && (
-            <PillarsComparisonMatrix onNavigateTab={(tab) => setActiveTab(tab)} />
-          )}
           {activeTab === "billing" && !isClientRole && <InvoiceGenerator />}
           {activeTab === "portal" && <ClientStatusTracker />}
           {activeTab === "diagnostics" && !isClientRole && (
