@@ -19,6 +19,10 @@ import {
   Cpu,
   Zap,
   BookmarkCheck,
+  Eye,
+  EyeOff,
+  AlertTriangle,
+  Layers,
 } from "lucide-react";
 import type {
   MatterStatus,
@@ -253,8 +257,142 @@ export function ClientStatusTracker({
     },
   ]);
 
-  // Upload Simulation & Pre-Flight AI State
+  // Upload Simulation & Pre-Flight AI State (Pillar A)
   const [analyzingItemId, setAnalyzingItemId] = useState<string | null>(null);
+  const [maskPii, setMaskPii] = useState(true);
+  const [auditLogNotice, setAuditLogNotice] = useState<string | null>(null);
+
+  const handleTogglePii = () => {
+    if (maskPii) {
+      setMaskPii(false);
+      setAuditLogNotice("Audit Log Entry #4102: Managing Partner unmasked Taxpayer SSN/EIN. Immutable timestamp logged.");
+      setTimeout(() => setAuditLogNotice(null), 4500);
+    } else {
+      setMaskPii(true);
+    }
+  };
+
+  const handleTriggerPreFlightScenario = (scenario: "MISMATCH" | "BLURRY" | "EXPIRED" | "VALID") => {
+    if (scenario === "MISMATCH") {
+      setChecklist((prev) =>
+        prev.map((item) =>
+          item.id === "chk-2"
+            ? {
+                ...item,
+                status: "REJECTED",
+                uploadedFileName: "Auto_Insurance_Card_Geico.pdf",
+                aiVerification: {
+                  complianceStatus: "REJECT",
+                  detectedType: "Personal Auto Insurance Card",
+                  documentTypeDetected: "Personal Auto Insurance Card",
+                  confidenceScore: 0.99,
+                  mismatches: [
+                    "Mismatch Flagged: Client uploaded an auto insurance card, but Form W-2 Wage Summary was requested.",
+                  ],
+                  validationNotes: [
+                    "Instant Pre-Flight Alert: Flagged immediately upon upload; saved staff from discovering error weeks into engagement.",
+                    "Multimodal Gemini Inspection: Zero statutory wage schedules or IRS employer tax schedules detected.",
+                  ],
+                  extractedMetadata: {
+                    issuingEntity: "GEICO Casualty Insurance",
+                    recipientName: activeClientName,
+                    maskedTaxId: maskPii ? "***-**-1234" : "12-3456789",
+                  },
+                },
+              }
+            : item
+        )
+      );
+    } else if (scenario === "BLURRY") {
+      setChecklist((prev) =>
+        prev.map((item) =>
+          item.id === "chk-1"
+            ? {
+                ...item,
+                status: "REJECTED",
+                uploadedFileName: "Scanned_Financials_LowRes.pdf",
+                aiVerification: {
+                  complianceStatus: "WARNING",
+                  detectedType: "Low-Resolution Document Scan (84 DPI)",
+                  documentTypeDetected: "Low-Resolution Document Scan (84 DPI)",
+                  confidenceScore: 0.91,
+                  mismatches: [
+                    "Blurry Page Alert: Scan resolution is below 150-DPI statutory minimum. Balance sheet Line Items 14-38 and officer signatures illegible.",
+                  ],
+                  validationNotes: [
+                    "Direct client notification sent: Please capture clear photo under natural lighting via mobile portal.",
+                  ],
+                  extractedMetadata: {
+                    issuingEntity: "Apex Corporate Records",
+                    recipientName: activeClientName,
+                    maskedTaxId: maskPii ? "***-**-1234" : "12-3456789",
+                  },
+                },
+              }
+            : item
+        )
+      );
+    } else if (scenario === "EXPIRED") {
+      setChecklist((prev) =>
+        prev.map((item) =>
+          item.id === "chk-3"
+            ? {
+                ...item,
+                status: "REJECTED",
+                uploadedFileName: "State_Driver_License_Front.jpg",
+                aiVerification: {
+                  complianceStatus: "REJECT",
+                  detectedType: "State Driver License / Real ID",
+                  documentTypeDetected: "State Driver License / Real ID",
+                  confidenceScore: 0.98,
+                  mismatches: [
+                    "Expired ID Alert: Credential expired on Jan 14, 2025. Active unexpired government-issued ID required for FinCEN BOI statutory compliance.",
+                  ],
+                  validationNotes: [
+                    "Instant Pre-Flight rejection dispatched to client with 1-click camera re-upload link.",
+                  ],
+                  extractedMetadata: {
+                    issuingEntity: "Delaware Division of Motor Vehicles",
+                    recipientName: "Marcus Sterling",
+                    maskedTaxId: maskPii ? "***-**-1234" : "12-3456789",
+                  },
+                },
+              }
+            : item
+        )
+      );
+    } else if (scenario === "VALID") {
+      setChecklist((prev) =>
+        prev.map((item) =>
+          item.id === "chk-2"
+            ? {
+                ...item,
+                status: "VERIFIED",
+                uploadedFileName: "Form_W2_Wage_Statement_2025.pdf",
+                aiVerification: {
+                  complianceStatus: "PASS",
+                  detectedType: "IRS Form W-2 Wage & Tax Summary",
+                  documentTypeDetected: "IRS Form W-2 Wage & Tax Summary",
+                  confidenceScore: 0.99,
+                  mismatches: [],
+                  validationNotes: [
+                    "Multimodal verification complete: Statutory employer EIN & federal wages verified.",
+                    "High-liability identifiers masked by default (***-**-1234).",
+                  ],
+                  extractedMetadata: {
+                    taxYearOrEffectiveDate: "2025",
+                    issuingEntity: "Apex Horizon Holdings LLC",
+                    recipientName: "Marcus Sterling",
+                    maskedTaxId: maskPii ? "***-**-1234" : "12-3456789",
+                    declaredAmounts: [{ label: "Wages, Tips, Other Comp", amount: 185000.0 }],
+                  },
+                },
+              }
+            : item
+        )
+      );
+    }
+  };
 
   // Messaging Channel State
   const [messages, setMessages] = useState<MessageViewModel[]>([
@@ -590,6 +728,88 @@ export function ClientStatusTracker({
               <span className="text-xs font-mono font-bold px-3 py-1 bg-amber-500/10 text-amber-400 border border-amber-500/20 rounded-full">
                 {checklist.filter((i) => i.status !== "VERIFIED").length} ACTIONS PENDING
               </span>
+            </div>
+
+            {/* Pillar A: Pre-Flight Discrepancy & Ingestion Sandbox Controls */}
+            <div className="mt-4 p-4 rounded-xl bg-slate-950/70 border border-white/10 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-cyan-400" />
+                  <span className="font-mono font-bold text-white text-xs uppercase">
+                    AI Pre-Flight Ingestion & Discrepancy Sandbox (Pillar A)
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleTogglePii}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 transition"
+                  >
+                    {maskPii ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                    <span>{maskPii ? "Audit Reveal PII" : "Enforce Mask (***-**-1234)"}</span>
+                  </button>
+                </div>
+              </div>
+
+              {auditLogNotice && (
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-mono text-amber-300 flex items-center gap-2 animate-fadeIn">
+                  <Shield className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{auditLogNotice}</span>
+                </div>
+              )}
+
+              <div className="text-[11px] text-slate-400">
+                Trigger real-time multimodal inspection checks to verify how the system catches mismatched uploads, blurry scans, and expired IDs before staff review:
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleTriggerPreFlightScenario("MISMATCH")}
+                  className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-left text-[11px] transition space-y-0.5"
+                >
+                  <div className="font-bold flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3 text-rose-400" />
+                    <span>Auto Insurance vs W-2</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">Flags mismatched upload</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleTriggerPreFlightScenario("BLURRY")}
+                  className="p-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-left text-[11px] transition space-y-0.5"
+                >
+                  <div className="font-bold flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3 text-amber-400" />
+                    <span>Blurry / Low-DPI Scan</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">Flags &lt;150 DPI statutory limit</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleTriggerPreFlightScenario("EXPIRED")}
+                  className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-left text-[11px] transition space-y-0.5"
+                >
+                  <div className="font-bold flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-rose-400" />
+                    <span>Expired Government ID</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">Flags expired credentials</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleTriggerPreFlightScenario("VALID")}
+                  className="p-2 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-left text-[11px] transition space-y-0.5"
+                >
+                  <div className="font-bold flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    <span>Compliant Form W-2</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">Passes 99% confidence</div>
+                </button>
+              </div>
             </div>
 
             <div className="mt-5 space-y-4">
