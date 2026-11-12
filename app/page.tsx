@@ -1,10 +1,17 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { MyCaseSidebar, MyCaseNavTab } from "../components/layout/MyCaseSidebar";
+import { MyCaseTopBar } from "../components/layout/MyCaseTopBar";
+import { ExecutiveDashboard } from "../components/dashboard/ExecutiveDashboard";
+import { CaseDirectory } from "../components/cases/CaseDirectory";
+import { ContactDirectory } from "../components/contacts/ContactDirectory";
+import { FirmCalendar } from "../components/calendar/FirmCalendar";
+import { DocumentVault } from "../components/documents/DocumentVault";
 import { InvoiceGenerator } from "../components/billing/InvoiceGenerator";
 import { ClientStatusTracker } from "../components/portal/ClientStatusTracker";
+import { QuickAddModal, QuickAddType } from "../components/modals/QuickAddModal";
 import { LicenseGate } from "../components/auth/LicenseGate";
-import { UserNav } from "../components/auth/UserNav";
 import { MultiUserAuthModal } from "../components/auth/MultiUserAuthModal";
 import {
   UserAccount,
@@ -13,21 +20,20 @@ import {
 } from "../lib/auth/authStore";
 import type { LicenseInfo } from "../lib/license/licenseValidator";
 import {
-  Scale,
-  Receipt,
-  Users,
   HardDrive,
   Sparkles,
   ShieldCheck,
-  Cpu,
-  Zap,
-  Printer,
   Terminal,
-  UserCheck,
+  Cpu,
+  Layers,
+  Database,
+  Printer,
+  FileCheck,
 } from "lucide-react";
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"billing" | "portal" | "diagnostics">("billing");
+  const [activeTab, setActiveTab] = useState<MyCaseNavTab>("dashboard");
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeLicense, setActiveLicense] = useState<LicenseInfo | null>(null);
 
   // Multi-User State
@@ -35,13 +41,34 @@ export default function Home() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"signin" | "register">("signin");
 
+  // Quick Add Modal State
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [quickAddType, setQuickAddType] = useState<QuickAddType>("TIME");
+
+  // Persistent 6-Minute Increment Active Stopwatch State
+  const [timerSeconds, setTimerSeconds] = useState(0);
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+
+  // Active Timer Tick
+  useEffect(() => {
+    let interval: NodeJS.Timeout | null = null;
+    if (isTimerRunning) {
+      interval = setInterval(() => {
+        setTimerSeconds((prev) => prev + 1);
+      }, 1000);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [isTimerRunning]);
+
+  // Initial user session load
   useEffect(() => {
     const user = getActiveUserSession();
     if (user) {
       setCurrentUser(user);
-      // If user is an external client, default to Client Portal tab
       if (user.role.startsWith("CLIENT_")) {
-        setActiveTab("portal");
+        setActiveTab("cases");
       }
     }
   }, []);
@@ -49,7 +76,7 @@ export default function Home() {
   const handleUserChange = (user: UserAccount | null) => {
     setCurrentUser(user);
     if (user && user.role.startsWith("CLIENT_")) {
-      setActiveTab("portal");
+      setActiveTab("cases");
     }
   };
 
@@ -58,212 +85,238 @@ export default function Home() {
     setIsAuthModalOpen(true);
   };
 
+  const handleOpenQuickAdd = (type: QuickAddType) => {
+    setQuickAddType(type);
+    setIsQuickAddOpen(true);
+  };
+
+  const handleToggleTimer = () => {
+    setIsTimerRunning(!isTimerRunning);
+  };
+
+  const handleResetTimer = () => {
+    setIsTimerRunning(false);
+    setTimerSeconds(0);
+  };
+
+  const handleLogTimer = () => {
+    setIsTimerRunning(false);
+    setQuickAddType("TIME");
+    setIsQuickAddOpen(true);
+  };
+
   const isClientRole = currentUser?.role.startsWith("CLIENT_");
 
   return (
     <LicenseGate activeLicense={activeLicense} onLicenseUpdate={setActiveLicense}>
-      <main className="min-h-screen bg-[#090d16] text-slate-100 flex flex-col font-sans">
-        {/* Top Global Navigation Bar - High-End AI Software Aesthetic */}
-        <header className="border-b border-white/10 bg-slate-950/70 backdrop-blur-xl sticky top-0 z-40">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            {/* Logo & Operational Status */}
-            <div className="flex items-center gap-3">
-              <div className="relative">
-                <div className="p-2.5 bg-gradient-to-tr from-indigo-600 via-blue-600 to-cyan-400 rounded-xl shadow-lg shadow-indigo-500/20 border border-white/20">
-                  <Scale className="w-5 h-5 text-white" />
-                </div>
-                <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75" />
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500" />
-                </span>
-              </div>
-              <div>
-                <div className="font-extrabold text-base tracking-tight flex items-center gap-2 text-white">
-                  <span className="bg-gradient-to-r from-white via-slate-100 to-slate-400 bg-clip-text text-transparent">
-                    LEXICORE // AI
-                  </span>
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/30">
-                    SAAS v2.0
-                  </span>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    LICENSED
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 flex items-center gap-2">
-                  <span>Autonomous Legal, CPA & Tax Systems</span>
-                  <span className="text-slate-600">•</span>
-                  <span className="text-cyan-400 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3" /> Gemini 2.5 Flash
-                  </span>
-                </div>
-              </div>
-            </div>
+      <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans selection:bg-indigo-500/30 selection:text-white">
+        {/* Main Application Shell: Sidebar + Content Area */}
+        <div className="flex-1 flex overflow-hidden">
+          {/* MyCase Collapsible Left Sidebar */}
+          <MyCaseSidebar
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+            isCollapsed={isSidebarCollapsed}
+            onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+            isClientRole={isClientRole}
+          />
 
-            {/* Right Controls: Role-Aware Tab Switcher + User Profile Nav */}
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Mode Switcher Tabs */}
-              <div className="flex items-center bg-slate-900/90 p-1.5 rounded-2xl border border-white/10 shadow-inner">
-                {/* Firm Staff Tab: Only show if not scoped to Client User */}
-                {!isClientRole && (
-                  <button
-                    onClick={() => setActiveTab("billing")}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-                      activeTab === "billing"
-                        ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/30 border border-white/10"
-                        : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
-                    }`}
-                  >
-                    <Receipt className="w-3.5 h-3.5" />
-                    <span>Billing & Hardware Print</span>
-                  </button>
-                )}
+          {/* Right Main Body: TopBar + Tab Body + Status Footer */}
+          <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+            {/* MyCase Universal Top Bar */}
+            <MyCaseTopBar
+              currentUser={currentUser}
+              onUserChange={handleUserChange}
+              onOpenAuthModal={handleOpenAuthModal}
+              timerSeconds={timerSeconds}
+              isTimerRunning={isTimerRunning}
+              onToggleTimer={handleToggleTimer}
+              onResetTimer={handleResetTimer}
+              onLogTimer={handleLogTimer}
+              onQuickAdd={handleOpenQuickAdd}
+              onOpenSearch={() => {
+                // Focus search or default to cases
+                setActiveTab("cases");
+              }}
+            />
 
-                <button
-                  onClick={() => setActiveTab("portal")}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-                    activeTab === "portal"
-                      ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/30 border border-white/10"
-                      : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>{isClientRole ? "My Active Matters" : "Matter Neural Pipeline"}</span>
-                </button>
-
-                {!isClientRole && (
-                  <button
-                    onClick={() => setActiveTab("diagnostics")}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all duration-200 ${
-                      activeTab === "diagnostics"
-                        ? "bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-600/30 border border-white/10"
-                        : "text-slate-400 hover:text-slate-200 hover:bg-white/5"
-                    }`}
-                  >
-                    <Cpu className="w-3.5 h-3.5" />
-                    <span>Stack</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Multi-User Profile Widget */}
-              <UserNav
-                currentUser={currentUser}
-                onUserChange={handleUserChange}
-                onOpenAuthModal={handleOpenAuthModal}
-              />
-            </div>
-          </div>
-
-          {/* AI Metrics & Operational Status Ribbon */}
-          <div className="border-t border-white/5 bg-slate-950/40 px-4 sm:px-6 py-1.5 text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-4 max-w-7xl mx-auto">
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-1.5">
-                <Zap className="w-3 h-3 text-amber-400" />
-                <span>Inference Engine:</span>
-                <span className="font-mono text-slate-200">Gemini 2.5 Flash Multimodal</span>
-              </div>
-              <span className="text-slate-700 hidden sm:inline">•</span>
-              <div className="flex items-center gap-1.5">
-                <Printer className="w-3 h-3 text-cyan-400" />
-                <span>Hardware Spooler:</span>
-                <span className="font-mono text-emerald-400">Tauri 2.0 (GDI / CUPS)</span>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              {currentUser && (
-                <span className="font-mono text-[10px] text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded border border-indigo-500/30">
-                  USER: {currentUser.fullName.toUpperCase()} ({currentUser.role})
-                </span>
+            {/* Active Workspace Module Container */}
+            <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+              {/* Tab 1: Executive Dashboard */}
+              {activeTab === "dashboard" && !isClientRole && (
+                <ExecutiveDashboard
+                  onNavigate={setActiveTab}
+                  onOpenQuickAdd={handleOpenQuickAdd}
+                />
               )}
-              <span className="font-mono text-[10px] text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/30">
-                PLAN: 3-MONTH ENTERPRISE (DEC 27, 2026)
-              </span>
-            </div>
-          </div>
-        </header>
 
-        {/* Main Tab Content */}
-        <div className="flex-1 py-8 px-4 sm:px-6 max-w-7xl mx-auto w-full">
-          {activeTab === "billing" && !isClientRole && <InvoiceGenerator />}
-          {activeTab === "portal" && <ClientStatusTracker />}
-          {activeTab === "diagnostics" && !isClientRole && (
-            <div className="space-y-6 max-w-5xl mx-auto">
-              <div className="glass-panel rounded-2xl p-6 sm:p-8 relative overflow-hidden border border-white/10">
-                <div className="absolute -top-24 -right-24 w-72 h-72 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="flex items-center justify-between pb-6 border-b border-white/10">
-                  <div>
-                    <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                      <Terminal className="w-5 h-5 text-indigo-400" />
-                      <span>Lexicore Multi-User & System Architecture</span>
-                    </h2>
-                    <p className="text-xs text-slate-400 mt-1">
-                      Multi-tenant SaaS platform with custom credentials, physical hardware spooling, and double-entry IOLTA trust escrow accounting.
-                    </p>
+              {/* Tab 2: Cases & Matters Directory */}
+              {activeTab === "cases" && (
+                <CaseDirectory
+                  onNavigate={setActiveTab}
+                  onOpenQuickAdd={handleOpenQuickAdd}
+                />
+              )}
+
+              {/* Tab 3: Contacts & Clients Directory */}
+              {activeTab === "contacts" && !isClientRole && (
+                <ContactDirectory
+                  onNavigate={setActiveTab}
+                  onOpenQuickAdd={handleOpenQuickAdd}
+                />
+              )}
+
+              {/* Tab 4: Statutory & Court Calendar */}
+              {activeTab === "calendar" && !isClientRole && (
+                <FirmCalendar
+                  onNavigate={setActiveTab}
+                  onOpenQuickAdd={handleOpenQuickAdd}
+                />
+              )}
+
+              {/* Tab 5: Billing & IOLTA Trust Accounting */}
+              {activeTab === "billing" && (
+                <div className="space-y-6 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+                    <div>
+                      <h2 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2">
+                        <span>Billing & IOLTA Trust Accounting</span>
+                        <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                          Double-Entry Protected
+                        </span>
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-1">
+                        6-minute increment LEDES-compliant billing, automated IOLTA trust escrow disbursements, and hardware tray routing.
+                      </p>
+                    </div>
                   </div>
-                  <span className="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    SAAS: MULTI-USER ACTIVE
-                  </span>
+                  <InvoiceGenerator />
                 </div>
+              )}
 
-                <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="p-5 rounded-xl bg-slate-900/60 border border-white/5 space-y-3 glass-panel-hover">
-                    <div className="w-10 h-10 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-                      <HardDrive className="w-5 h-5" />
-                    </div>
-                    <h3 className="font-bold text-sm text-white">Tauri 2.0 Hardware Spooler</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      Native Rust backend executing GDI rasterization and CUPS commands. Eliminates raw byte crashes on standard PCL office printers while supporting silent batch printing.
-                    </p>
-                    <div className="pt-2 text-[10px] font-mono text-indigo-400">
-                      STATUS: READY (IPC CAPABILITIES ENABLED)
+              {/* Tab 6: Document Vault & Pre-Flight Ingestion */}
+              {activeTab === "documents" && (
+                <DocumentVault
+                  onNavigate={setActiveTab}
+                  onOpenQuickAdd={handleOpenQuickAdd}
+                />
+              )}
+
+              {/* Tab 7: Client Portal & Privileged Communications */}
+              {activeTab === "messages" && (
+                <div className="space-y-6 animate-fadeIn">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+                    <div>
+                      <h2 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2">
+                        <span>Client Portal & Matter Pipeline</span>
+                        <span className="text-[10px] font-mono bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 px-2 py-0.5 rounded-full">
+                          Real-Time Sync
+                        </span>
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-1">
+                        Frictionless mobile-first tracking, automated document checklists, and encrypted client messaging.
+                      </p>
                     </div>
                   </div>
+                  <ClientStatusTracker />
+                </div>
+              )}
 
-                  <div className="p-5 rounded-xl bg-slate-900/60 border border-white/5 space-y-3 glass-panel-hover">
-                    <div className="w-10 h-10 rounded-lg bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
-                      <Sparkles className="w-5 h-5" />
+              {/* Tab 8: System Stack & Diagnostics */}
+              {activeTab === "diagnostics" && !isClientRole && (
+                <div className="space-y-6 max-w-5xl mx-auto animate-fadeIn">
+                  <div className="glass-panel rounded-3xl p-6 sm:p-8 relative overflow-hidden border border-white/10">
+                    <div className="absolute -top-24 -right-24 w-72 h-72 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-white/10 gap-3">
+                      <div>
+                        <h2 className="text-xl font-bold text-white flex items-center gap-2.5">
+                          <Terminal className="w-5 h-5 text-indigo-400" />
+                          <span>Lexicore System Architecture & Cloud Runtime</span>
+                        </h2>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Enterprise infrastructure powered by Next.js 15, Neon Serverless PostgreSQL, Prisma ORM, and Gemini 2.5 Flash.
+                        </p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 self-start sm:self-auto">
+                        PRODUCTION ACTIVE
+                      </span>
                     </div>
-                    <h3 className="font-bold text-sm text-white">Gemini 2.5 Flash Pre-Flight</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      Multimodal document inspection via official <code>@google/genai</code> SDK. Inspects incoming client documents, extracts masked identifiers, and flags mismatches automatically.
-                    </p>
-                    <div className="pt-2 text-[10px] font-mono text-cyan-400">
-                      MODEL: GEMINI-2.5-FLASH (JSON MODE)
+
+                    <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6">
+                      <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3 glass-panel-hover">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                          <HardDrive className="w-5 h-5" />
+                        </div>
+                        <h3 className="font-bold text-sm text-white">Native Hardware Spooler</h3>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Tauri 2.0 native Rust backend executing GDI rasterization and CUPS commands. Supports silent batch dispatch with Tray 1 (Letter) and Tray 2 (Legal) automatic routing.
+                        </p>
+                        <div className="pt-2 text-[10px] font-mono text-indigo-400">
+                          DRIVER: GDI / CUPS DUAL RASTER
+                        </div>
+                      </div>
+
+                      <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3 glass-panel-hover">
+                        <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+                          <Sparkles className="w-5 h-5" />
+                        </div>
+                        <h3 className="font-bold text-sm text-white">Gemini 2.5 Flash Multimodal</h3>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Automated pre-flight document inspection. Identifies mismatched uploads, extracts confidence scores, and masks PII numbers (***-**-1234) automatically.
+                        </p>
+                        <div className="pt-2 text-[10px] font-mono text-cyan-400">
+                          ENGINE: GEMINI-2.5-FLASH
+                        </div>
+                      </div>
+
+                      <div className="p-5 rounded-2xl bg-slate-900/60 border border-white/5 space-y-3 glass-panel-hover">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <h3 className="font-bold text-sm text-white">Double-Entry IOLTA Ledger</h3>
+                        <p className="text-xs text-slate-400 leading-relaxed">
+                          Immutable double-entry schema in Prisma with <code>Decimal(12, 2)</code> precision. Mathematical safeguards prevent negative escrow balances and illegal fund commingling.
+                        </p>
+                        <div className="pt-2 text-[10px] font-mono text-emerald-400">
+                          LEDGER: NEON SERVERLESS POSTGRES
+                        </div>
+                      </div>
                     </div>
                   </div>
+                </div>
+              )}
+            </main>
 
-                  <div className="p-5 rounded-xl bg-slate-900/60 border border-white/5 space-y-3 glass-panel-hover">
-                    <div className="w-10 h-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                      <ShieldCheck className="w-5 h-5" />
-                    </div>
-                    <h3 className="font-bold text-sm text-white">Strict IOLTA Escrow Ledger</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      Immutable double-entry schema in Prisma with <code>Decimal(12, 2)</code> precision. Prevents improper commingling of unearned client retainer funds.
-                    </p>
-                    <div className="pt-2 text-[10px] font-mono text-emerald-400">
-                      SCHEMA: VALIDATED & ENFORCED
-                    </div>
-                  </div>
+            {/* Bottom Status Ribbon */}
+            <footer className="border-t border-white/10 bg-slate-950/80 backdrop-blur-md py-3.5 px-6 text-xs text-slate-500">
+              <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-400">LEXICORE PRACTICE OS</span>
+                  <span>&bull;</span>
+                  <span>Enterprise Legal & Tax Practice Management</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
+                  <span className="text-emerald-400 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    NEON POSTGRES CONNECTED
+                  </span>
+                  <span className="text-slate-700">|</span>
+                  <span className="text-indigo-400">ENTERPRISE SAAS MASTER LICENSE</span>
+                  <span className="text-slate-700">|</span>
+                  <span className="text-cyan-400">EXP: DEC 27, 2026</span>
                 </div>
               </div>
-            </div>
-          )}
+            </footer>
+          </div>
         </div>
 
-        {/* Bottom Bar */}
-        <footer className="border-t border-white/10 bg-slate-950/80 backdrop-blur-md py-4 px-6 text-center text-xs text-slate-500">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-            <div>
-              LEXICORE SUITE &bull; Enterprise Tax, Accounting & Legal SaaS Operating System
-            </div>
-            <div className="flex items-center gap-4 text-[11px] font-mono">
-              <span className="text-emerald-400">SAAS LICENSE: 3-MONTH MASTER ACTIVE</span>
-              <span className="text-slate-600">|</span>
-              <span className="text-indigo-400">EXPIRES: DEC 27, 2026</span>
-            </div>
-          </div>
-        </footer>
+        {/* Quick Add Modal */}
+        <QuickAddModal
+          isOpen={isQuickAddOpen}
+          onClose={() => setIsQuickAddOpen(false)}
+          initialType={quickAddType}
+          onNavigateTab={setActiveTab}
+        />
 
         {/* Multi-User Authentication & Registration Modal */}
         <MultiUserAuthModal
@@ -272,7 +325,7 @@ export default function Home() {
           onClose={() => setIsAuthModalOpen(false)}
           onSuccess={handleUserChange}
         />
-      </main>
+      </div>
     </LicenseGate>
   );
 }

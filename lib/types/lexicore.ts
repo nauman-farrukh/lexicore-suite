@@ -96,3 +96,66 @@ export interface DocumentAnalysisResult {
   maskedTinOrSsn?: string | null;
   validationNotes?: string[];
 }
+
+export type PracticeArea =
+  | "TAX"
+  | "ACCOUNTING"
+  | "LEGAL"
+  | "LITIGATION"
+  | "CORPORATE"
+  | "IP"
+  | "ESTATE";
+
+export type CasePriority = "URGENT" | "HIGH" | "MEDIUM" | "LOW";
+
+export interface CaseRecord {
+  id: string;
+  caseNumber: string;
+  title: string;
+  clientName: string;
+  clientEmail: string;
+  practiceArea: PracticeArea;
+  stage: MatterStatus;
+  leadAttorney: string;
+  unbilledHours: number;
+  trustBalance: number;
+  openTasksCount: number;
+  nextDeadline?: string;
+  createdAt: string;
+}
+
+export interface ContactRecord {
+  id: string;
+  name: string;
+  company: string;
+  email: string;
+  phone: string;
+  contactType: "CLIENT" | "PROSPECT" | "OPPOSING_COUNSEL" | "VENDOR" | "COURT_CLERK";
+  activeCasesCount: number;
+  trustBalance: number;
+  cityState: string;
+  status: "ACTIVE" | "INACTIVE";
+}
+
+export interface CalendarEventRecord {
+  id: string;
+  title: string;
+  caseNumber?: string;
+  clientName?: string;
+  date: string;
+  time: string;
+  eventType: "STATUTORY_FILING" | "COURT_HEARING" | "CLIENT_MEETING" | "INTERNAL_REVIEW" | "TAX_DEADLINE";
+  urgency: "HIGH" | "MEDIUM" | "NORMAL";
+  location?: string;
+}
+
+export interface FirmActivityRecord {
+  id: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  target: string;
+  timestamp: string;
+  category: "BILLING" | "DOCUMENT" | "CASE" | "COMMUNICATION" | "TRUST";
+}
+
