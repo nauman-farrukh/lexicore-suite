@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { usePracticeData, isOpenCase } from "../../lib/store/practiceStore";
 import {
   LayoutDashboard,
   Briefcase,
@@ -51,14 +52,19 @@ export function MyCaseSidebar({
   onToggleCollapse,
   isClientRole = false,
 }: MyCaseSidebarProps) {
+  const { cases, contacts, events } = usePracticeData();
+  const openCount = cases.filter(isOpenCase).length;
+  const trustTotal = cases.reduce((sum, c) => sum + c.trustBalance, 0);
+  const hasUrgentEvent = events.some((e) => !e.completed && e.urgency === "HIGH");
+
   const staffNavItems: NavItem[] = [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { id: "cases", label: "Cases & Matters", icon: Briefcase, count: 12 },
-    { id: "contacts", label: "Contacts & Clients", icon: Users, count: 48 },
-    { id: "calendar", label: "Calendar & Deadlines", icon: CalendarDays, alert: true },
+    { id: "cases", label: "Cases & Matters", icon: Briefcase, count: openCount },
+    { id: "contacts", label: "Contacts & Clients", icon: Users, count: contacts.length },
+    { id: "calendar", label: "Calendar & Deadlines", icon: CalendarDays, alert: hasUrgentEvent },
     { id: "billing", label: "Billing & Trust (IOLTA)", icon: Receipt },
     { id: "documents", label: "Documents & Vault", icon: FolderLock },
-    { id: "messages", label: "Client Portal & Comms", icon: MessageSquare, count: 3 },
+    { id: "messages", label: "Client Portal & Comms", icon: MessageSquare },
     { id: "diagnostics", label: "System Stack", icon: Cpu },
   ];
 
@@ -66,7 +72,7 @@ export function MyCaseSidebar({
     { id: "cases", label: "My Active Case", icon: Briefcase },
     { id: "documents", label: "Document Checklist", icon: FolderLock },
     { id: "billing", label: "Invoices & Retainer", icon: Receipt },
-    { id: "messages", label: "Privileged Chat", icon: MessageSquare, count: 1 },
+    { id: "messages", label: "Privileged Chat", icon: MessageSquare },
   ];
 
   const navItems = isClientRole ? clientNavItems : staffNavItems;
@@ -163,7 +169,7 @@ export function MyCaseSidebar({
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                 <span>IOLTA ESCROW</span>
               </span>
-              <span className="text-emerald-400 font-bold">$124,500</span>
+              <span className="text-emerald-400 font-bold">${trustTotal.toLocaleString(undefined, { maximumFractionDigits: 0 })}</span>
             </div>
             <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
               <span>DOUBLE-ENTRY:</span>

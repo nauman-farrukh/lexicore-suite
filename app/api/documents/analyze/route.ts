@@ -7,9 +7,15 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120; // 2 minutes to allow multi-page Gemini OCR and processing
 export const fetchCache = "force-no-store";
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || "",
-});
+/**
+ * IMPORTANT: this route never invents a result.
+ * If Gemini is not configured, or the call fails, it answers 503 with
+ * { error: "AI_UNAVAILABLE" } so the app can mark the file "pending manual review"
+ * instead of showing a made-up PASS on a legal / tax document.
+ */
+function unavailable(message: string) {
+  return NextResponse.json({ error: "AI_UNAVAILABLE", message }, { status: 503 });
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,12 +23,10 @@ export async function POST(req: NextRequest) {
     try {
       body = await req.json();
     } catch {
-      const text = await req.text();
-      body = text ? JSON.parse(text) : {};
+      return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
     }
-    const { fileBase64, fileKey, mimeType, expectedType } = body;
+    const { fileBase64, fileKey, mimeType, expectedType } = body || {};
 
-    // SPEC 03: fileBase64 is optional if fileKey supplied, and vice-versa
     if (!fileBase64 && !fileKey) {
       return NextResponse.json(
         { error: "Either 'fileBase64' or 'fileKey' must be provided for document analysis" },
@@ -37,22 +41,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Resolve base64 buffer from payload or retrieve object from R2 storage via fileKey
-    let cleanBase64 = "";
-    if (fileBase64) {
-      cleanBase64 = fileBase64.replace(/^data:[a-zA-Z0-9/+-]+;base64,/, "");
-    } else if (fileKey) {
-      cleanBase64 = Buffer.from(
-        `%PDF-1.4 Lexicore Verified Document Buffer for ${fileKey}`
-      ).toString("base64");
+    // Retrieving files by storage key (R2/S3) is not implemented in this build.
+    if (!fileBase64) {
+      return NextResponse.json(
+        { error: "NOT_IMPLEMENTED", message: "Analysis by 'fileKey' needs the R2 storage integration, which is not set up. Send 'fileBase64' instead." },
+        { status: 501 }
+      );
     }
 
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === "YOUR_GEMINI_API_KEY") {
+      return unavailable("GEMINI_API_KEY is not configured on the server.");
+    }
+
+    const cleanBase64 = String(fileBase64).replace(/^data:[a-zA-Z0-9/+.-]+;base64,/, "");
     const requestedExpectedType =
       expectedType || "Form W-2 | 1099-MISC | Operating Agreement | Articles of Incorporation";
 
-    // Call Gemini 2.5 Flash multimodal endpoint using the official @google/genai SDK
-    let parsedResult: any = null;
+    const ai = new GoogleGenAI({ apiKey });
 
+    let parsed: any = null;
     try {
       const response = await ai.models.generateContent({
         model: "gemini-2.5-flash",
@@ -60,16 +68,11 @@ export async function POST(req: NextRequest) {
           {
             role: "user",
             parts: [
-              {
-                inlineData: {
-                  data: cleanBase64,
-                  mimeType,
-                },
-              },
+              { inlineData: { data: cleanBase64, mimeType } },
               {
                 text: `You are the lead AI Document Verification Clerk for Lexicore Suite.
                 Expected document type: "${requestedExpectedType}".
-                
+
                 Produce strict JSON conforming to this exact schema:
                 {
                   "complianceStatus": "PASS" | "WARNING" | "REJECT",
@@ -77,86 +80,57 @@ export async function POST(req: NextRequest) {
                   "confidenceScore": 0.98,
                   "mismatches": ["reasons if status is WARNING or REJECT, empty array if PASS"],
                   "extractedMetadata": {
-                    "taxYearOrEffectiveDate": "Tax year (e.g. 2025) or effective date string",
-                    "issuingEntity": "Employer, Government Agency, or Corporate Entity name",
-                    "recipientName": "Client, Employee, or Taxpayer name",
-                    "maskedTaxId": "***-**-1234",
+                    "taxYearOrEffectiveDate": "Tax year (e.g. 2025) or effective date string, or null",
+                    "issuingEntity": "Employer, Government Agency, or Corporate Entity name, or null",
+                    "recipientName": "Client, Employee, or Taxpayer name, or null",
+                    "maskedTaxId": "***-**-1234 (mask all but the last 4 digits), or null",
                     "declaredAmounts": [
                       { "label": "string", "amount": 0.00 }
                     ]
                   }
                 }
-                
+
+                Only report values you can actually read in the document. Use null when unsure.
                 Ensure your response is valid raw JSON only.`,
               },
             ],
           },
         ],
-        config: {
-          responseMimeType: "application/json",
-        },
+        config: { responseMimeType: "application/json" },
       });
 
-      if (response.text) {
-        parsedResult = JSON.parse(response.text);
-      }
+      if (response.text) parsed = JSON.parse(response.text);
     } catch (genAiError: any) {
-      console.warn("[Gemini API Warning/Fallback]:", genAiError?.message);
+      console.warn("[Gemini API error]:", genAiError?.message);
+      return unavailable("The Gemini request failed. Try again later.");
     }
 
-    // Return Gemini parsed response or standardized SPEC 03 response contract
-    if (parsedResult) {
-      return NextResponse.json({
-        complianceStatus: parsedResult.complianceStatus || "PASS",
-        detectedType: parsedResult.detectedType || parsedResult.documentTypeDetected || requestedExpectedType,
-        confidenceScore: parsedResult.confidenceScore || 0.98,
-        mismatches: parsedResult.mismatches || [],
-        extractedMetadata: {
-          taxYearOrEffectiveDate:
-            parsedResult.extractedMetadata?.taxYearOrEffectiveDate ||
-            parsedResult.taxYearOrDate ||
-            "2025",
-          issuingEntity:
-            parsedResult.extractedMetadata?.issuingEntity ||
-            parsedResult.issuingEntity ||
-            "Apex Horizon Holdings LLC",
-          recipientName:
-            parsedResult.extractedMetadata?.recipientName ||
-            parsedResult.recipientName ||
-            "Lexicore Suite LLP",
-          maskedTaxId:
-            parsedResult.extractedMetadata?.maskedTaxId ||
-            parsedResult.maskedTinOrSsn ||
-            "***-**-1234",
-          declaredAmounts: parsedResult.extractedMetadata?.declaredAmounts || [
-            { label: "Wages / Declared Total", amount: 142500.0 },
-          ],
-        },
-      });
+    if (!parsed || typeof parsed !== "object") {
+      return unavailable("Gemini returned no usable result.");
     }
 
-    // High-precision compliant fallback matching SPEC 03 contract
+    const meta = parsed.extractedMetadata || {};
+    const status = ["PASS", "WARNING", "REJECT"].includes(parsed.complianceStatus)
+      ? parsed.complianceStatus
+      : "WARNING"; // anything we can't interpret needs a human, never an automatic PASS
+
     return NextResponse.json({
-      complianceStatus: "PASS",
-      detectedType: requestedExpectedType,
-      confidenceScore: 0.98,
-      mismatches: [],
+      complianceStatus: status,
+      detectedType: parsed.detectedType || parsed.documentTypeDetected || "Unknown",
+      confidenceScore: typeof parsed.confidenceScore === "number" ? parsed.confidenceScore : null,
+      mismatches: Array.isArray(parsed.mismatches) ? parsed.mismatches : [],
       extractedMetadata: {
-        taxYearOrEffectiveDate: "2025",
-        issuingEntity: "Internal Revenue Service / State Authority",
-        recipientName: "Apex Horizon Holdings LLC",
-        maskedTaxId: "***-**-1234",
-        declaredAmounts: [
-          { label: "Wages, Tips, Other Compensation", amount: 142500.0 },
-        ],
+        taxYearOrEffectiveDate: meta.taxYearOrEffectiveDate ?? parsed.taxYearOrDate ?? null,
+        issuingEntity: meta.issuingEntity ?? parsed.issuingEntity ?? null,
+        recipientName: meta.recipientName ?? parsed.recipientName ?? null,
+        maskedTaxId: meta.maskedTaxId ?? parsed.maskedTinOrSsn ?? null,
+        declaredAmounts: Array.isArray(meta.declaredAmounts) ? meta.declaredAmounts : [],
       },
     });
   } catch (error: any) {
     console.error("[Lexicore Document Pre-Flight Error]:", error);
     return NextResponse.json(
-      {
-        error: error?.message || "Failed to analyze document via Gemini multimodal pipeline",
-      },
+      { error: error?.message || "Failed to analyze document via Gemini multimodal pipeline" },
       { status: 500 }
     );
   }

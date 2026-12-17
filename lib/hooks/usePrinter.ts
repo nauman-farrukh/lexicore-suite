@@ -16,6 +16,8 @@ interface UsePrinterReturn {
   refreshPrinters: () => Promise<void>;
   printDocument: (options: {
     pdfBase64: string;
+    /** Browser-only: print this HTML page instead of a PDF. */
+    html?: string;
     jobName?: string;
     silent?: boolean;
     paperSize?: PaperSize;
@@ -133,6 +135,7 @@ export function usePrinter(): UsePrinterReturn {
   const printDocument = useCallback(
     async (options: {
       pdfBase64: string;
+      html?: string;
       jobName?: string;
       silent?: boolean;
       paperSize?: PaperSize;
@@ -168,7 +171,29 @@ export function usePrinter(): UsePrinterReturn {
             return true;
           }
         } else {
-          // Web Client Fallback: Render PDF via hidden off-screen iframe
+          // Web Client Fallback
+          if (options.html) {
+            const frame = document.createElement("iframe");
+            frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+            document.body.appendChild(frame);
+            await new Promise<void>((resolve) => {
+              frame.onload = () => {
+                try {
+                  frame.contentWindow?.focus();
+                  frame.contentWindow?.print();
+                  setLastMessage("Browser print dialog opened");
+                } catch {
+                  setError("The browser blocked the print dialog.");
+                }
+                resolve();
+              };
+              frame.srcdoc = options.html as string;
+              setTimeout(resolve, 4000);
+            });
+            setTimeout(() => frame.remove(), 60000);
+            return true;
+          }
+          // PDF path: render via hidden off-screen iframe
           const cleanB64 = options.pdfBase64.replace(/^data:application\/pdf;base64,/, "");
           const byteCharacters = atob(cleanB64);
           const byteNumbers = new Array(byteCharacters.length);

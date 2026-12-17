@@ -763,16 +763,77 @@ export function InvoiceGenerator({ initialInvoice, onSave }: InvoiceGeneratorPro
     return btoa(unescape(encodeURIComponent(printDoc)));
   };
 
+  // Build a real PDF of the invoice (used for download and for the desktop printer).
+  const buildInvoicePdf = async () => {
+    const { jsPDF } = await import("jspdf");
+    const autoTable = (await import("jspdf-autotable")).default;
+    const doc = new jsPDF({ unit: "pt", format: paperSize === "Legal" ? "legal" : paperSize === "A4" ? "a4" : "letter" });
+    const money = (n: number) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(20);
+    doc.text("INVOICE", 40, 60);
+    doc.setFontSize(10);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Invoice #: ${invoiceNumber}`, 40, 80);
+    doc.text(`Issued: ${issueDate}    Due: ${dueDate}`, 40, 94);
+    doc.text(`Bill to: ${clientName || "—"}${clientEmail ? " <" + clientEmail + ">" : ""}`, 40, 114);
+    doc.text(`Matter: ${matterTitle}`, 40, 128);
+
+    autoTable(doc, {
+      startY: 148,
+      head: [["Description", "Category", "Hours", "Rate", "Amount"]],
+      body: lineItems.map((i) => [
+        i.description || "Professional Services",
+        i.category,
+        i.hours != null ? Number(i.hours).toFixed(1) : "",
+        i.rate != null ? money(i.rate) : "",
+        money(i.amount),
+      ]),
+      styles: { fontSize: 9 },
+      headStyles: { fillColor: [49, 46, 129] },
+      columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" } },
+    });
+
+    const lastY = (doc as any).lastAutoTable?.finalY ?? 200;
+    const rows: [string, string][] = [
+      ["Subtotal", money(subtotal)],
+      [`Tax (${taxRate}%)`, money(taxAmount)],
+      ["Gross total", money(grossTotal)],
+      ["IOLTA retainer applied", `-${money(effectiveRetainerApplied)}`],
+      ["Net payable", money(netPayable)],
+    ];
+    let y = lastY + 24;
+    const pageW = doc.internal.pageSize.getWidth();
+    rows.forEach(([label, value], idx) => {
+      const last = idx === rows.length - 1;
+      doc.setFont("helvetica", last ? "bold" : "normal");
+      doc.text(label, pageW - 230, y);
+      doc.text(value, pageW - 40, y, { align: "right" });
+      y += 16;
+    });
+    return doc;
+  };
+
   // Direct Hardware Physical Print Action
   const handleDirectPrint = async () => {
-    const payloadB64 = generatePdfBase64Payload();
-    await printDocument({
-      pdfBase64: payloadB64,
-      jobName: `${invoiceNumber}_${clientName.replace(/\s+/g, "_")}`,
-      silent: isSilentPrint,
-      paperSize,
-      copies,
-    });
+    const jobName = `${invoiceNumber}_${clientName.replace(/\s+/g, "_")}`;
+    if (isTauri) {
+      // Desktop app: send a real PDF to the native spooler.
+      const pdf = await buildInvoicePdf();
+      const dataUri = pdf.output("datauristring");
+      await printDocument({
+        pdfBase64: dataUri.split(",")[1] || "",
+        jobName,
+        silent: isSilentPrint,
+        paperSize,
+        copies,
+      });
+    } else {
+      // Browser: print the invoice page through the normal print dialog.
+      const html = decodeURIComponent(escape(atob(generatePdfBase64Payload())));
+      await printDocument({ pdfBase64: "", html, jobName, silent: false, paperSize, copies });
+    }
   };
 
   // Export to Excel Workbook (.xlsx)
@@ -808,21 +869,10 @@ export function InvoiceGenerator({ initialInvoice, onSave }: InvoiceGeneratorPro
     XLSX.writeFile(workbook, `${invoiceNumber}_Ledger.xlsx`);
   };
 
-  // Browser Client PDF Download
-  const handleDownloadPdf = () => {
-    const b64 = generatePdfBase64Payload();
-    const byteCharacters = atob(b64);
-    const byteNumbers = new Array(byteCharacters.length);
-    for (let i = 0; i < byteCharacters.length; i++) {
-      byteNumbers[i] = byteCharacters.charCodeAt(i);
-    }
-    const blob = new Blob([new Uint8Array(byteNumbers)], { type: "text/html" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${invoiceNumber}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
+  // Real PDF download
+  const handleDownloadPdf = async () => {
+    const pdf = await buildInvoicePdf();
+    pdf.save(`${invoiceNumber}.pdf`);
   };
 
   return (

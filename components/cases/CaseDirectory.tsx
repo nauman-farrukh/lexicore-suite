@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Briefcase,
   Search,
@@ -19,99 +19,53 @@ import {
 } from "lucide-react";
 import type { CaseRecord, MatterStatus } from "../../lib/types/lexicore";
 import type { MyCaseNavTab } from "../layout/MyCaseSidebar";
+import { practice, usePracticeData, formatLongDate } from "../../lib/store/practiceStore";
+import { Trash2 } from "lucide-react";
 
 interface CaseDirectoryProps {
   onNavigate: (tab: MyCaseNavTab) => void;
-  onOpenQuickAdd: (type: "TIME" | "CASE" | "INVOICE") => void;
+  onOpenQuickAdd: (type: "TIME" | "CASE" | "INVOICE", prefill?: { caseId?: string }) => void;
   onSelectCase?: (caseItem: CaseRecord) => void;
 }
 
-const DEFAULT_CASES: CaseRecord[] = [
-  {
-    id: "case-1",
-    caseNumber: "MAT-2026-081",
-    title: "Series B Corporate Restructuring & Q3 Tax Filings",
-    clientName: "Apex Horizon Holdings LLC",
-    clientEmail: "cfo@apexhorizon.com",
-    practiceArea: "TAX",
-    stage: "UNDER_REVIEW",
-    leadAttorney: "Eleanor Vance, Esq., CPA",
-    unbilledHours: 11.0,
-    trustBalance: 4200.0,
-    openTasksCount: 2,
-    nextDeadline: "Nov 12, 2026",
-    createdAt: "2026-09-01",
-  },
-  {
-    id: "case-2",
-    caseNumber: "MAT-2026-092",
-    title: "FY2026 International Tax Restructuring & Transfer Pricing",
-    clientName: "Sterling Global Ventures LLC",
-    clientEmail: "cfo@sterlingventures.com",
-    practiceArea: "TAX",
-    stage: "DRAFTING",
-    leadAttorney: "Eleanor Vance, Esq., CPA",
-    unbilledHours: 8.0,
-    trustBalance: 5000.0,
-    openTasksCount: 4,
-    nextDeadline: "Nov 15, 2026",
-    createdAt: "2026-09-15",
-  },
-  {
-    id: "case-3",
-    caseNumber: "MAT-2026-104",
-    title: "2025 Corporate Tax Filing & Operating Agreement Review",
-    clientName: "Acme Logistics LLC",
-    clientEmail: "john@acmecorp.com",
-    practiceArea: "ACCOUNTING",
-    stage: "INTAKE_PENDING",
-    leadAttorney: "Rachel Adams",
-    unbilledHours: 4.5,
-    trustBalance: 2500.0,
-    openTasksCount: 3,
-    nextDeadline: "Nov 20, 2026",
-    createdAt: "2026-09-20",
-  },
-  {
-    id: "case-4",
-    caseNumber: "MAT-2026-118",
-    title: "Chancery Court Shareholder Derivative Defense",
-    clientName: "Meridian BioTech Corp",
-    clientEmail: "gc@meridianbio.com",
-    practiceArea: "LITIGATION",
-    stage: "PARTNER_SIGNOFF",
-    leadAttorney: "David Ross, Esq.",
-    unbilledHours: 17.5,
-    trustBalance: 15000.0,
-    openTasksCount: 1,
-    nextDeadline: "Nov 28, 2026",
-    createdAt: "2026-08-10",
-  },
-  {
-    id: "case-5",
-    caseNumber: "MAT-2026-135",
-    title: "Cross-Border IP Holding Restructure & Cayman Election",
-    clientName: "Nexus Ventures Europe",
-    clientEmail: "tax@nexusventures.eu",
-    practiceArea: "CORPORATE",
-    stage: "COMPLETED",
-    leadAttorney: "Eleanor Vance, Esq., CPA",
-    unbilledHours: 0.0,
-    trustBalance: 0.0,
-    openTasksCount: 0,
-    nextDeadline: "Concluded",
-    createdAt: "2026-07-04",
-  },
+const STAGE_OPTIONS: { value: MatterStatus; label: string }[] = [
+  { value: "INTAKE_PENDING", label: "Intake & Docs" },
+  { value: "UNDER_REVIEW", label: "Review & Audit" },
+  { value: "DRAFTING", label: "Preparation & Drafting" },
+  { value: "PARTNER_SIGNOFF", label: "Partner Sign-Off" },
+  { value: "COMPLETED", label: "Completed" },
 ];
 
 export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: CaseDirectoryProps) {
+  const { cases, timeEntries } = usePracticeData();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStage, setSelectedStage] = useState<string>("ALL");
   const [selectedPracticeArea, setSelectedPracticeArea] = useState<string>("ALL");
-  const [selectedCaseDetail, setSelectedCaseDetail] = useState<CaseRecord | null>(null);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // The drawer always shows the live record, so edits appear instantly.
+  const selectedCaseDetail: CaseRecord | null = cases.find((c) => c.id === selectedCaseId) || null;
+  const setSelectedCaseDetail = (c: CaseRecord | null) => {
+    setSelectedCaseId(c ? c.id : null);
+    setConfirmDelete(false);
+  };
+
+  // Other screens (global search, calendar, contacts) can hand us a search term.
+  useEffect(() => {
+    try {
+      const prefill = sessionStorage.getItem("lexicore_case_search");
+      if (prefill) {
+        setSearchTerm(prefill);
+        sessionStorage.removeItem("lexicore_case_search");
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const filteredCases = useMemo(() => {
-    return DEFAULT_CASES.filter((c) => {
+    return cases.filter((c) => {
       const matchesSearch =
         c.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
         c.caseNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -123,7 +77,7 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
 
       return matchesSearch && matchesStage && matchesPractice;
     });
-  }, [searchTerm, selectedStage, selectedPracticeArea]);
+  }, [cases, searchTerm, selectedStage, selectedPracticeArea]);
 
   const getStageBadge = (stage: MatterStatus) => {
     switch (stage) {
@@ -185,7 +139,7 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
             onChange={(e) => setSelectedStage(e.target.value)}
             className="bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-slate-300 font-medium focus:outline-none focus:border-indigo-500"
           >
-            <option value="ALL">All Stages ({DEFAULT_CASES.length})</option>
+            <option value="ALL">All Stages ({cases.length})</option>
             <option value="INTAKE_PENDING">Intake & Docs</option>
             <option value="UNDER_REVIEW">Review & Audit</option>
             <option value="DRAFTING">Preparation & Drafting</option>
@@ -204,6 +158,8 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
             <option value="ACCOUNTING">GAAP Accounting</option>
             <option value="LITIGATION">Commercial Litigation</option>
             <option value="CORPORATE">Corporate M&A</option>
+            <option value="IP">Intellectual Property</option>
+            <option value="ESTATE">Estate & Trust</option>
           </select>
         </div>
       </div>
@@ -225,6 +181,16 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
+              {filteredCases.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-slate-400">
+                    No matters match your filters.{" "}
+                    <button onClick={() => { setSearchTerm(""); setSelectedStage("ALL"); setSelectedPracticeArea("ALL"); }} className="underline text-indigo-300 hover:text-white">
+                      Clear filters
+                    </button>
+                  </td>
+                </tr>
+              )}
               {filteredCases.map((c) => {
                 const stageBadge = getStageBadge(c.stage);
                 return (
@@ -333,6 +299,61 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
               </div>
             </div>
 
+            {/* Stage, deadline and recent time */}
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block text-slate-400 font-mono text-[10px] mb-1">MATTER STAGE</label>
+                <select
+                  value={selectedCaseDetail.stage}
+                  onChange={(e) => practice.updateCase(selectedCaseDetail.id, { stage: e.target.value as MatterStatus })}
+                  className="w-full bg-slate-950/80 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                >
+                  {STAGE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-400 font-mono text-[10px] mb-1">NEXT DEADLINE</label>
+                <input
+                  type="date"
+                  value={selectedCaseDetail.nextDeadline && /^\d{4}-\d{2}-\d{2}$/.test(selectedCaseDetail.nextDeadline) ? selectedCaseDetail.nextDeadline : ""}
+                  onChange={(e) => practice.updateCase(selectedCaseDetail.id, { nextDeadline: e.target.value })}
+                  className="w-full bg-slate-950/80 border border-white/10 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
+            {(() => {
+              const mine = timeEntries.filter((t) => t.caseId === selectedCaseDetail.id).slice(0, 4);
+              return (
+                <div className="text-xs">
+                  <div className="text-slate-400 font-mono text-[10px] mb-1.5">RECENT TIME ENTRIES</div>
+                  {mine.length === 0 ? (
+                    <div className="text-slate-500">No time logged yet. Use "Log Time" below.</div>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {mine.map((t) => (
+                        <li key={t.id} className="flex items-center justify-between gap-3 p-2 rounded-lg bg-slate-950/60 border border-white/5">
+                          <span className="truncate text-slate-300">{formatLongDate(t.date)} &bull; {t.description}</span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-cyan-300">{t.hours.toFixed(1)}h</span>
+                            <button
+                              onClick={() => practice.deleteTimeEntry(t.id)}
+                              className="text-slate-500 hover:text-rose-400"
+                              title="Delete this time entry"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Action Bar inside Drawer */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
               <button
@@ -348,6 +369,24 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
               </button>
 
               <div className="flex items-center gap-2">
+                {confirmDelete ? (
+                  <button
+                    onClick={() => {
+                      practice.deleteCase(selectedCaseDetail.id);
+                      setSelectedCaseDetail(null);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition"
+                  >
+                    Confirm delete
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setConfirmDelete(true)}
+                    className="px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-semibold transition"
+                  >
+                    Delete
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     onNavigate("billing");
@@ -359,7 +398,7 @@ export function CaseDirectory({ onNavigate, onOpenQuickAdd, onSelectCase }: Case
                 </button>
                 <button
                   onClick={() => {
-                    onOpenQuickAdd("TIME");
+                    onOpenQuickAdd("TIME", { caseId: selectedCaseDetail.id });
                     setSelectedCaseDetail(null);
                   }}
                   className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-white/10 text-xs font-semibold transition"

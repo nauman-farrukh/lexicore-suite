@@ -147,6 +147,7 @@ export interface CalendarEventRecord {
   eventType: "STATUTORY_FILING" | "COURT_HEARING" | "CLIENT_MEETING" | "INTERNAL_REVIEW" | "TAX_DEADLINE";
   urgency: "HIGH" | "MEDIUM" | "NORMAL";
   location?: string;
+  completed?: boolean;
 }
 
 export interface FirmActivityRecord {

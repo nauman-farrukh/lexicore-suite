@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   DollarSign,
   ShieldCheck,
@@ -18,6 +18,9 @@ import {
   Lock,
 } from "lucide-react";
 import type { MyCaseNavTab } from "../layout/MyCaseSidebar";
+import { usePracticeData, isOpenCase, daysUntil, formatLongDate, timeAgo } from "../../lib/store/practiceStore";
+
+const DEFAULT_RATE = 450; // $/hr used to value unbilled hours
 
 interface ExecutiveDashboardProps {
   onNavigate: (tab: MyCaseNavTab) => void;
@@ -25,70 +28,65 @@ interface ExecutiveDashboardProps {
 }
 
 export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDashboardProps) {
-  const statutoryDeadlines = [
-    {
-      id: "dl-1",
-      title: "Q3 Corporate Estimated Tax Filing (Form 1120-W)",
-      caseNumber: "MAT-2026-081",
-      client: "Apex Horizon Holdings LLC",
-      dueDate: "Tomorrow (5:00 PM EST)",
-      urgency: "CRITICAL",
-      daysLeft: 1,
-    },
-    {
-      id: "dl-2",
-      title: "Delaware Chancery Court Preliminary Injunction Motion",
-      caseNumber: "MAT-2026-092",
-      client: "Sterling Global Ventures",
-      dueDate: "Nov 15, 2026",
-      urgency: "HIGH",
-      daysLeft: 4,
-    },
-    {
-      id: "dl-3",
-      title: "Statutory S-Corp Operating Agreement Final Review",
-      caseNumber: "MAT-2026-104",
-      client: "Acme Logistics Group",
-      dueDate: "Nov 20, 2026",
-      urgency: "NORMAL",
-      daysLeft: 9,
-    },
-  ];
+  const { cases, contacts, events, activity } = usePracticeData();
 
-  const recentActivities = [
-    {
-      id: "act-1",
-      actor: "Eleanor Vance, Esq., CPA",
-      action: "Applied $3,000 IOLTA Retainer",
-      target: "Invoice INV-2026-8781 (Apex Horizon)",
-      time: "25 mins ago",
-      type: "TRUST",
-    },
-    {
-      id: "act-2",
-      actor: "Gemini 2.5 Flash",
-      action: "Flagged Mismatched Upload",
-      target: "Personal Auto Card instead of Form W-2",
-      time: "1 hour ago",
-      type: "AI",
-    },
-    {
-      id: "act-3",
-      actor: "Rachel Adams",
-      action: "Logged 2.4h Billable Units (0.1h increment)",
-      target: "Transfer Pricing Schedule",
-      time: "2 hours ago",
-      type: "BILLING",
-    },
-    {
-      id: "act-4",
-      actor: "Tauri Hardware Spooler",
-      action: "Silently Dispatched 65 Invoices",
-      target: "HP OfficeJet Pro (Tray 1: Letter)",
-      time: "3 hours ago",
-      type: "HARDWARE",
-    },
-  ];
+  // Invoices saved from the Billing screen (stored in this browser).
+  const [savedInvoices, setSavedInvoices] = useState<{ totalDue?: number; status?: string }[]>([]);
+  useEffect(() => {
+    const load = () => {
+      try {
+        const list = JSON.parse(localStorage.getItem("lexicore_saved_clients") || "[]");
+        setSavedInvoices(Array.isArray(list) ? list : []);
+      } catch {
+        setSavedInvoices([]);
+      }
+    };
+    load();
+    window.addEventListener("lexicore:client-updated", load);
+    return () => window.removeEventListener("lexicore:client-updated", load);
+  }, []);
+
+  const stats = useMemo(() => {
+    const open = cases.filter(isOpenCase);
+    const unbilledHours = cases.reduce((sum, c) => sum + c.unbilledHours, 0);
+    const trustTotal = cases.reduce((sum, c) => sum + c.trustBalance, 0);
+    const trustAccounts = cases.filter((c) => c.trustBalance > 0).length;
+    const awaiting = savedInvoices.filter((i) => (i.status || "DRAFT") !== "PAID");
+    const receivable = awaiting.reduce((sum, i) => sum + (Number(i.totalDue) || 0), 0);
+    const signoff = open.filter((c) => c.stage === "PARTNER_SIGNOFF").length;
+
+    const groups = [
+      { label: "Corporate Tax & Restructuring", color: "bg-indigo-500", match: ["TAX"] },
+      { label: "GAAP Accounting & Audit", color: "bg-cyan-400", match: ["ACCOUNTING"] },
+      { label: "Commercial Litigation", color: "bg-emerald-400", match: ["LITIGATION", "LEGAL"] },
+      { label: "Corporate, IP & Estate", color: "bg-amber-400", match: ["CORPORATE", "IP", "ESTATE"] },
+    ].map((g) => ({ ...g, count: open.filter((c) => g.match.includes(c.practiceArea)).length }));
+    const totalOpen = groups.reduce((n, g) => n + g.count, 0);
+
+    return {
+      openCount: open.length,
+      signoff,
+      unbilledHours,
+      wipValue: unbilledHours * DEFAULT_RATE,
+      trustTotal,
+      trustAccounts,
+      awaitingCount: awaiting.length,
+      receivable,
+      groups: groups.map((g) => ({ ...g, pct: totalOpen ? Math.round((g.count / totalOpen) * 100) : 0 })),
+    };
+  }, [cases, savedInvoices]);
+
+  const upcoming = useMemo(
+    () =>
+      events
+        .filter((e) => !e.completed)
+        .slice()
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(0, 4),
+    [events]
+  );
+
+  const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -132,10 +130,10 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
             <span>UNBILLED WORK-IN-PROGRESS</span>
             <Clock className="w-4 h-4 text-cyan-400" />
           </div>
-          <div className="text-2xl font-black text-white font-mono">$18,450.00</div>
+          <div className="text-2xl font-black text-white font-mono">{money(stats.wipValue)}</div>
           <div className="text-[11px] text-cyan-300 flex items-center gap-1">
             <TrendingUp className="w-3 h-3" />
-            <span>41.0 hrs logged (0.1h increments)</span>
+            <span>{stats.unbilledHours.toFixed(1)} hrs logged (0.1h increments)</span>
           </div>
         </div>
 
@@ -148,11 +146,11 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
             </span>
             <Lock className="w-3 h-3 text-emerald-400" />
           </div>
-          <div className="text-2xl font-black text-emerald-300 font-mono">$124,500.00</div>
+          <div className="text-2xl font-black text-emerald-300 font-mono">{money(stats.trustTotal)}</div>
           <div className="text-[11px] text-emerald-400 flex items-center gap-1 font-mono">
             <span>Strict Double-Entry Locked</span>
             <span>&bull;</span>
-            <span>12 Accounts</span>
+            <span>{stats.trustAccounts} {stats.trustAccounts === 1 ? "Account" : "Accounts"}</span>
           </div>
         </div>
 
@@ -162,9 +160,9 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
             <span>ACCOUNTS RECEIVABLE DUE</span>
             <DollarSign className="w-4 h-4 text-indigo-400" />
           </div>
-          <div className="text-2xl font-black text-white font-mono">$32,180.00</div>
+          <div className="text-2xl font-black text-white font-mono">{money(stats.receivable)}</div>
           <div className="text-[11px] text-indigo-300 flex items-center gap-1">
-            <span>5 invoices awaiting client payment</span>
+            <span>{stats.awaitingCount} saved {stats.awaitingCount === 1 ? "invoice" : "invoices"} awaiting payment</span>
           </div>
         </div>
 
@@ -174,9 +172,9 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
             <span>ACTIVE CASES & MATTERS</span>
             <Briefcase className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-2xl font-black text-white font-mono">14 Cases</div>
+          <div className="text-2xl font-black text-white font-mono">{stats.openCount} {stats.openCount === 1 ? "Case" : "Cases"}</div>
           <div className="text-[11px] text-amber-300 flex items-center gap-1">
-            <span>3 pending Partner Sign-Off</span>
+            <span>{stats.signoff} pending Partner Sign-Off</span>
           </div>
         </div>
       </div>
@@ -202,37 +200,55 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
             </div>
 
             <div className="space-y-3">
-              {statutoryDeadlines.map((item) => (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5 hover:border-white/15 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white text-xs">{item.title}</span>
-                      {item.urgency === "CRITICAL" && (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold flex items-center gap-1">
-                          <AlertTriangle className="w-2.5 h-2.5" /> {item.daysLeft} DAY LEFT
-                        </span>
-                      )}
-                      {item.urgency === "HIGH" && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-mono font-bold">
-                          {item.daysLeft} DAYS
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-400 font-mono flex items-center gap-2">
-                      <span className="text-indigo-400 font-bold">{item.caseNumber}</span>
-                      <span>&bull;</span>
-                      <span>{item.client}</span>
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0">
-                    <div className="font-mono text-xs text-slate-200 font-semibold">{item.dueDate}</div>
-                  </div>
+              {upcoming.length === 0 && (
+                <div className="p-4 rounded-xl bg-slate-900/60 border border-white/5 text-xs text-slate-400 text-center">
+                  No upcoming deadlines. Add one from the calendar.
                 </div>
-              ))}
+              )}
+              {upcoming.map((item) => {
+                const left = daysUntil(item.date);
+                const critical = left <= 1 || item.urgency === "HIGH";
+                return (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-xl bg-slate-900/60 border border-white/5 hover:border-white/15 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-white text-xs">{item.title}</span>
+                        {left < 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold flex items-center gap-1">
+                            <AlertTriangle className="w-2.5 h-2.5" /> {Math.abs(left)}D OVERDUE
+                          </span>
+                        ) : critical ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold flex items-center gap-1">
+                            <AlertTriangle className="w-2.5 h-2.5" /> {left === 0 ? "DUE TODAY" : `${left} ${left === 1 ? "DAY" : "DAYS"} LEFT`}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-mono font-bold">
+                            {left} DAYS
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono flex items-center gap-2">
+                        {item.caseNumber && (
+                          <>
+                            <span className="text-indigo-400 font-bold">{item.caseNumber}</span>
+                            <span>&bull;</span>
+                          </>
+                        )}
+                        <span>{item.clientName || "Firm"}</span>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-xs text-slate-200 font-semibold">
+                        {formatLongDate(item.date)} &bull; {item.time}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -249,7 +265,7 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
             </div>
 
             <div className="space-y-3">
-              {recentActivities.map((act) => (
+              {activity.slice(0, 6).map((act) => (
                 <div
                   key={act.id}
                   className="flex items-start gap-3 p-3 rounded-xl bg-slate-900/40 border border-white/5 text-xs"
@@ -260,8 +276,10 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
                         ? "bg-emerald-500/10 text-emerald-400"
                         : act.type === "AI"
                         ? "bg-cyan-500/10 text-cyan-400"
-                        : act.type === "HARDWARE"
+                        : act.type === "HARDWARE" || act.type === "MATTER"
                         ? "bg-indigo-500/10 text-indigo-400"
+                        : act.type === "CONTACT"
+                        ? "bg-purple-500/10 text-purple-400"
                         : "bg-amber-500/10 text-amber-400"
                     }`}
                   >
@@ -271,6 +289,14 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
                       <Sparkles className="w-3.5 h-3.5" />
                     ) : act.type === "HARDWARE" ? (
                       <Printer className="w-3.5 h-3.5" />
+                    ) : act.type === "MATTER" ? (
+                      <Briefcase className="w-3.5 h-3.5" />
+                    ) : act.type === "CONTACT" ? (
+                      <Users className="w-3.5 h-3.5" />
+                    ) : act.type === "DOCUMENT" ? (
+                      <FileCheck className="w-3.5 h-3.5" />
+                    ) : act.type === "CALENDAR" ? (
+                      <Calendar className="w-3.5 h-3.5" />
                     ) : (
                       <Clock className="w-3.5 h-3.5" />
                     )}
@@ -279,7 +305,7 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-slate-200 truncate">{act.actor}</span>
-                      <span className="text-[10px] text-slate-500 font-mono shrink-0">{act.time}</span>
+                      <span className="text-[10px] text-slate-500 font-mono shrink-0">{timeAgo(act.at)}</span>
                     </div>
                     <div className="text-slate-300 mt-0.5">
                       <span className="font-semibold text-white">{act.action}</span> &bull; {act.target}
@@ -310,7 +336,7 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
                   </div>
                   <div>
                     <div className="font-bold text-white group-hover:text-indigo-300">Open Cases Ledger</div>
-                    <div className="text-[11px] text-slate-400">14 Active Matter Workspaces</div>
+                    <div className="text-[11px] text-slate-400">{stats.openCount} Active Matter Workspaces</div>
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
@@ -358,7 +384,7 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
                   </div>
                   <div>
                     <div className="font-bold text-white group-hover:text-purple-300">Client Directory</div>
-                    <div className="text-[11px] text-slate-400">48 Corporate & Individual Profiles</div>
+                    <div className="text-[11px] text-slate-400">{contacts.length} Corporate & Individual Profiles</div>
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-white transition" />
@@ -372,29 +398,17 @@ export function ExecutiveDashboard({ onNavigate, onOpenQuickAdd }: ExecutiveDash
               Practice Area Workload
             </h3>
             <div className="space-y-2 text-xs">
-              <div className="flex justify-between items-center text-slate-300">
-                <span>Corporate Tax & Restructuring</span>
-                <span className="font-mono font-bold text-white">45%</span>
-              </div>
-              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-indigo-500 w-[45%]" />
-              </div>
-
-              <div className="flex justify-between items-center text-slate-300 pt-1">
-                <span>GAAP Accounting & Audit</span>
-                <span className="font-mono font-bold text-white">30%</span>
-              </div>
-              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-cyan-400 w-[30%]" />
-              </div>
-
-              <div className="flex justify-between items-center text-slate-300 pt-1">
-                <span>Commercial Litigation</span>
-                <span className="font-mono font-bold text-white">25%</span>
-              </div>
-              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-400 w-[25%]" />
-              </div>
+              {stats.groups.map((g) => (
+                <div key={g.label} className="space-y-1">
+                  <div className="flex justify-between items-center text-slate-300 pt-1">
+                    <span>{g.label}</span>
+                    <span className="font-mono font-bold text-white">{g.pct}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div className={`h-full ${g.color}`} style={{ width: `${g.pct}%` }} />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
