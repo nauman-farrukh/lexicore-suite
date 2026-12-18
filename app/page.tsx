@@ -10,7 +10,8 @@ import { FirmCalendar } from "../components/calendar/FirmCalendar";
 import { DocumentVault } from "../components/documents/DocumentVault";
 import { InvoiceGenerator } from "../components/billing/InvoiceGenerator";
 import { ClientStatusTracker } from "../components/portal/ClientStatusTracker";
-import { QuickAddModal, QuickAddType } from "../components/modals/QuickAddModal";
+import { QuickAddModal, QuickAddType, QuickAddPrefill } from "../components/modals/QuickAddModal";
+import { GlobalSearch } from "../components/layout/GlobalSearch";
 import { LicenseGate } from "../components/auth/LicenseGate";
 import { MultiUserAuthModal } from "../components/auth/MultiUserAuthModal";
 import {
@@ -44,6 +45,11 @@ export default function Home() {
   // Quick Add Modal State
   const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
   const [quickAddType, setQuickAddType] = useState<QuickAddType>("TIME");
+  const [quickAddPrefill, setQuickAddPrefill] = useState<QuickAddPrefill | null>(null);
+  const [quickAddFromTimer, setQuickAddFromTimer] = useState(false);
+
+  // Global search (button in the top bar, or Ctrl/Cmd + K)
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   // Persistent 6-Minute Increment Active Stopwatch State
   const [timerSeconds, setTimerSeconds] = useState(0);
@@ -61,6 +67,18 @@ export default function Home() {
       if (interval) clearInterval(interval);
     };
   }, [isTimerRunning]);
+
+  // Ctrl/Cmd + K opens search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Initial user session load
   useEffect(() => {
@@ -85,8 +103,10 @@ export default function Home() {
     setIsAuthModalOpen(true);
   };
 
-  const handleOpenQuickAdd = (type: QuickAddType) => {
+  const handleOpenQuickAdd = (type: QuickAddType, prefill?: QuickAddPrefill) => {
     setQuickAddType(type);
+    setQuickAddPrefill(prefill ?? null);
+    setQuickAddFromTimer(false);
     setIsQuickAddOpen(true);
   };
 
@@ -101,7 +121,11 @@ export default function Home() {
 
   const handleLogTimer = () => {
     setIsTimerRunning(false);
+    // Same 6-minute rounding the stopwatch displays: every started 6 minutes = 0.1h
+    const hours = Number((Math.max(1, Math.ceil(timerSeconds / 360)) * 0.1).toFixed(1));
     setQuickAddType("TIME");
+    setQuickAddPrefill({ hours });
+    setQuickAddFromTimer(true);
     setIsQuickAddOpen(true);
   };
 
@@ -134,10 +158,7 @@ export default function Home() {
               onResetTimer={handleResetTimer}
               onLogTimer={handleLogTimer}
               onQuickAdd={handleOpenQuickAdd}
-              onOpenSearch={() => {
-                // Focus search or default to cases
-                setActiveTab("cases");
-              }}
+              onOpenSearch={() => setIsSearchOpen(true)}
             />
 
             {/* Active Workspace Module Container */}
@@ -298,7 +319,7 @@ export default function Home() {
                 <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono">
                   <span className="text-emerald-400 flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    NEON POSTGRES CONNECTED
+                    DATA SAVED IN THIS BROWSER
                   </span>
                   <span className="text-slate-700">|</span>
                   <span className="text-indigo-400">ENTERPRISE SAAS MASTER LICENSE</span>
@@ -315,7 +336,19 @@ export default function Home() {
           isOpen={isQuickAddOpen}
           onClose={() => setIsQuickAddOpen(false)}
           initialType={quickAddType}
+          prefill={quickAddPrefill}
           onNavigateTab={setActiveTab}
+          onTimeLogged={() => {
+            if (quickAddFromTimer) handleResetTimer();
+          }}
+        />
+
+        {/* Global Search */}
+        <GlobalSearch
+          isOpen={isSearchOpen}
+          onClose={() => setIsSearchOpen(false)}
+          onNavigate={setActiveTab}
+          isClientRole={!!isClientRole}
         />
 
         {/* Multi-User Authentication & Registration Modal */}

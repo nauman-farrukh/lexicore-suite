@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   CheckCircle2,
   Clock,
@@ -29,6 +29,12 @@ import type {
   ChecklistStatus,
   DocumentAnalysisResult,
 } from "../../lib/types/lexicore";
+import { practice, usePracticeData, MAX_STORED_FILE_BYTES, type DocStatus } from "../../lib/store/practiceStore";
+
+const STORAGE_KEY_CHECKLIST = "lexicore_portal_checklist_v1";
+const STORAGE_KEY_MESSAGES = "lexicore_portal_messages_v1";
+/** Largest file sent to the AI route (Vercel request bodies cap at ~4.5 MB). */
+const MAX_AI_BYTES = 3 * 1024 * 1024;
 
 interface ChecklistItemViewModel {
   id: string;
@@ -38,6 +44,7 @@ interface ChecklistItemViewModel {
   dueDate: string;
   uploadedFileName?: string;
   aiVerification?: DocumentAnalysisResult;
+  reviewNote?: string;
 }
 
 interface MessageViewModel {
@@ -417,110 +424,153 @@ export function ClientStatusTracker({
   ]);
   const [newMessageText, setNewMessageText] = useState("");
 
-  // Simulate file upload with pre-flight check trigger
-  const handleSimulateUpload = async (item: ChecklistItemViewModel) => {
-    setAnalyzingItemId(item.id);
+  const { cases: practiceCases } = usePracticeData();
 
-    try {
-      const response = await fetch("/api/documents/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fileBase64: "JVBERi0xLjQKJcTl8uXr...",
-          mimeType: "application/pdf",
-          expectedType: item.requiredDocType,
-        }),
-      });
+  // Clients to switch between: saved invoices first, then every open matter.
+  const pickerClients = (() => {
+    const seen = new Set(portalClients.map((c) => (c.clientEmail || c.clientName || "").toLowerCase()));
+    const fromMatters = practiceCases
+      .filter((c) => !seen.has((c.clientEmail || c.clientName).toLowerCase()))
+      .map((c) => ({
+        clientName: c.clientName,
+        clientEmail: c.clientEmail,
+        matterTitle: c.title,
+        matterType: c.practiceArea,
+        invoiceNumber: `INV-${c.caseNumber.replace("MAT-", "")}`,
+      }));
+    return [...portalClients, ...fromMatters];
+  })();
 
-      if (response.ok) {
-        const result: DocumentAnalysisResult = await response.json();
-        setChecklist((prev) =>
-          prev.map((c) =>
-            c.id === item.id
-              ? {
-                  ...c,
-                  status: result.complianceStatus === "PASS" ? "VERIFIED" : "UPLOADED",
-                  uploadedFileName: `${item.requiredDocType.toLowerCase()}_sample.pdf`,
-                  aiVerification: result,
-                }
-              : c
-          )
-        );
-      } else {
-        // Fallback simulation
-        setTimeout(() => {
-          setChecklist((prev) =>
-            prev.map((c) =>
-              c.id === item.id
-                ? {
-                    ...c,
-                    status: "VERIFIED",
-                    uploadedFileName: `${item.requiredDocType.toLowerCase()}_verified.pdf`,
-                    aiVerification: {
-                      complianceStatus: "PASS",
-                      detectedType: item.title,
-                      documentTypeDetected: item.title,
-                      confidenceScore: 0.97,
-                      isExpectedMatch: true,
-                      mismatches: [],
-                      extractedMetadata: {
-                        taxYearOrEffectiveDate: "2025",
-                        issuingEntity: "Delaware Department of State",
-                        recipientName: "Apex Horizon Holdings LLC",
-                        maskedTaxId: "XX-XXX4912",
-                        declaredAmounts: [],
-                      },
-                      taxYearOrDate: "2025",
-                      issuingEntity: "Delaware Department of State",
-                      recipientName: "Apex Horizon Holdings LLC",
-                      maskedTinOrSsn: "XX-XXX4912",
-                      validationNotes: [
-                        "Statutory seal verified via Gemini Multimodal Inspection",
-                        "Entity is active and in good legal standing",
-                      ],
-                    },
-                  }
-                : c
-            )
-          );
-        }, 1200);
-      }
-    } catch {
-      setChecklist((prev) =>
-        prev.map((c) =>
-          c.id === item.id
-            ? {
-                ...c,
-                status: "VERIFIED",
-                uploadedFileName: `${item.requiredDocType.toLowerCase()}_verified.pdf`,
-                aiVerification: {
-                  complianceStatus: "PASS",
-                  detectedType: item.title,
-                  documentTypeDetected: item.title,
-                  confidenceScore: 0.95,
-                  isExpectedMatch: true,
-                  mismatches: [],
-                  extractedMetadata: {
-                    taxYearOrEffectiveDate: "2025",
-                    issuingEntity: "Apex Corporate Records",
-                    recipientName: "Lexicore Suite LLP",
-                    maskedTaxId: "XX-XXX4912",
-                    declaredAmounts: [],
-                  },
-                  taxYearOrDate: "2025",
-                  issuingEntity: "Apex Corporate Records",
-                  recipientName: "Lexicore Suite LLP",
-                  maskedTinOrSsn: "XX-XXX4912",
-                  validationNotes: ["Pre-flight compliance verified via Gemini"],
-                },
-              }
-            : c
-        )
-      );
-    } finally {
-      setTimeout(() => setAnalyzingItemId(null), 1200);
-    }
+  // ---- Real file upload with AI pre-flight (never fakes a verification) ----
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadTargetRef = useRef<ChecklistItemViewModel | null>(null);
+
+  const handleChooseFile = (item: ChecklistItemViewModel) => {
+    uploadTargetRef.current = item;
+    fileInputRef.current?.click();
   };
+
+  const handleFileChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow choosing the same file again later
+    const item = uploadTargetRef.current;
+    if (!file || !item) return;
+    await processUpload(item, file);
+  };
+
+  const readAsDataUrl = (file: File) =>
+    new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error || new Error("Could not read file"));
+      reader.readAsDataURL(file);
+    });
+
+  const processUpload = async (item: ChecklistItemViewModel, file: File) => {
+    setAnalyzingItemId(item.id);
+    let dataUrl = "";
+    try {
+      dataUrl = await readAsDataUrl(file);
+    } catch {
+      setAnalyzingItemId(null);
+      setChecklist((prev) =>
+        prev.map((c) => (c.id === item.id ? { ...c, reviewNote: "That file could not be read. Please try again." } : c))
+      );
+      return;
+    }
+
+    // Default outcome: stored, waiting for a person. Only a real AI answer can change this.
+    let nextItem: Partial<ChecklistItemViewModel> = {
+      status: "UPLOADED",
+      uploadedFileName: file.name,
+      aiVerification: undefined,
+      reviewNote: "Uploaded. Pending manual review by staff.",
+    };
+    let vaultStatus: DocStatus = "PENDING_REVIEW";
+    let vaultType = "Awaiting review";
+    let vaultConfidence: number | null = null;
+    let vaultTaxId: string | null = null;
+    let vaultNotes = "Uploaded through the client portal. Pending manual review.";
+
+    const canInspect = file.size <= MAX_AI_BYTES && (file.type === "application/pdf" || file.type.startsWith("image/"));
+    if (!canInspect) {
+      nextItem.reviewNote =
+        file.size > MAX_AI_BYTES
+          ? "File is over 3 MB, so the AI pre-flight was skipped. Pending manual review by staff."
+          : "AI pre-flight supports PDF and image files only. Pending manual review by staff.";
+      vaultNotes = nextItem.reviewNote;
+    } else {
+      try {
+        const response = await fetch("/api/documents/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileBase64: dataUrl, mimeType: file.type, expectedType: item.requiredDocType }),
+        });
+        if (!response.ok) throw new Error(`AI unavailable (${response.status})`);
+        const result: DocumentAnalysisResult = await response.json();
+        const pass = result.complianceStatus === "PASS";
+        nextItem = {
+          status: pass ? "VERIFIED" : result.complianceStatus === "REJECT" ? "REJECTED" : "UPLOADED",
+          uploadedFileName: file.name,
+          aiVerification: result,
+          reviewNote: pass ? undefined : "The AI flagged this file. Please review the notes below.",
+        };
+        vaultStatus = pass ? "VERIFIED" : result.complianceStatus === "REJECT" ? "REJECTED" : "WARNING";
+        vaultType = result.detectedType || "Unknown";
+        vaultConfidence = typeof result.confidenceScore === "number" ? result.confidenceScore : null;
+        vaultTaxId = result.extractedMetadata?.maskedTaxId || null;
+        vaultNotes = (result.mismatches || []).join(" ") || "AI pre-flight completed.";
+      } catch {
+        nextItem.reviewNote = "AI pre-flight is not available right now. The file is saved and waiting for manual review by staff.";
+        vaultNotes = nextItem.reviewNote;
+      }
+    }
+
+    setChecklist((prev) => prev.map((c) => (c.id === item.id ? { ...c, ...nextItem } : c)));
+
+    // Also file it in the Document Vault so staff can find it.
+    const matterCase = practiceCases.find((c) => c.clientName === activeClientName) || practiceCases[0];
+    practice.addDocument({
+      name: file.name,
+      caseNumber: matterCase?.caseNumber || activeMatterNumber,
+      matter: matterCase?.clientName || activeClientName,
+      category: "TAX",
+      uploadedBy: `Client Portal (${activeClientName})`,
+      status: vaultStatus,
+      detectedType: vaultType,
+      confidence: vaultConfidence,
+      maskedTaxId: vaultTaxId,
+      notes: vaultNotes,
+      sizeBytes: file.size,
+      mimeType: file.type,
+      fileDataUrl: file.size <= MAX_STORED_FILE_BYTES ? dataUrl : null,
+    });
+
+    setAnalyzingItemId(null);
+  };
+
+  // Keep the checklist and the message thread when you switch tabs or reload.
+  const [portalHydrated, setPortalHydrated] = useState(false);
+  useEffect(() => {
+    try {
+      const c = localStorage.getItem(STORAGE_KEY_CHECKLIST);
+      if (c) setChecklist(JSON.parse(c));
+      const m = localStorage.getItem(STORAGE_KEY_MESSAGES);
+      if (m) setMessages(JSON.parse(m));
+    } catch {
+      /* ignore */
+    }
+    setPortalHydrated(true);
+  }, []);
+  useEffect(() => {
+    if (!portalHydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_CHECKLIST, JSON.stringify(checklist));
+      localStorage.setItem(STORAGE_KEY_MESSAGES, JSON.stringify(messages));
+    } catch {
+      /* ignore */
+    }
+  }, [checklist, messages, portalHydrated]);
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -530,7 +580,7 @@ export function ClientStatusTracker({
       id: `msg-${Date.now()}`,
       senderName: "Marcus Sterling (You)",
       senderRole: "Client Administrator",
-      timestamp: "Just now",
+      timestamp: new Date().toLocaleString([], { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }),
       content: newMessageText.trim(),
       isClient: true,
     };
@@ -541,6 +591,15 @@ export function ClientStatusTracker({
 
   return (
     <div className="w-full space-y-6">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt"
+        className="hidden"
+        onChange={handleFileChosen}
+        aria-hidden="true"
+        tabIndex={-1}
+      />
       {/* Top Header Card */}
       <div className="glass-panel p-6 sm:p-8 rounded-2xl border border-white/10 shadow-2xl relative z-20">
         <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none -z-10">
@@ -570,13 +629,13 @@ export function ClientStatusTracker({
               <span className="text-slate-100 font-bold bg-white/5 px-2 py-0.5 rounded border border-white/10">
                 {activeClientName}
               </span>
-              {portalClients.length > 0 && (
+              {pickerClients.length > 0 && (
                 <div className="relative inline-block ml-1">
                   <button
                     onClick={() => setShowPortalClientPicker(!showPortalClientPicker)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 font-sans text-xs font-semibold transition shadow-sm"
                   >
-                    <span>Switch Client ({portalClients.length})</span>
+                    <span>Switch Client ({pickerClients.length})</span>
                   </button>
                   {showPortalClientPicker && (
                     <>
@@ -590,7 +649,7 @@ export function ClientStatusTracker({
                           <span className="text-[10px] text-slate-400 font-mono">Select to track</span>
                         </div>
                         <div className="max-h-64 overflow-y-auto space-y-1.5 py-1">
-                          {portalClients.map((client, idx) => {
+                          {pickerClients.map((client, idx) => {
                             const isCurrent =
                               client.clientName?.toLowerCase() === activeClientName?.toLowerCase();
                             return (
@@ -834,6 +893,11 @@ export function ClientStatusTracker({
                             <Clock className="w-3 h-3" /> PENDING
                           </span>
                         )}
+                        {item.status === "UPLOADED" && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-slate-300 bg-slate-500/10 px-2.5 py-0.5 rounded-full border border-slate-500/30">
+                            <Clock className="w-3 h-3" /> PENDING REVIEW
+                          </span>
+                        )}
                         {item.status === "REJECTED" && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-rose-400 bg-rose-500/10 px-2.5 py-0.5 rounded-full border border-rose-500/20">
                             <AlertCircle className="w-3 h-3" /> ACTION REQUIRED
@@ -843,12 +907,18 @@ export function ClientStatusTracker({
                       <div className="text-[11px] text-slate-400 font-mono">
                         EXPECTED: <code className="text-cyan-300 bg-white/5 px-1.5 py-0.5 rounded">{item.requiredDocType}</code> &bull; DUE: {item.dueDate}
                       </div>
+                      {item.uploadedFileName && (
+                        <div className="text-[11px] text-slate-400 font-mono">FILE: <span className="text-slate-200">{item.uploadedFileName}</span></div>
+                      )}
+                      {item.reviewNote && (
+                        <div className="text-[11px] text-amber-300">{item.reviewNote}</div>
+                      )}
                     </div>
 
                     {/* Upload / Re-Upload Action */}
                     <div>
                       <button
-                        onClick={() => handleSimulateUpload(item)}
+                        onClick={() => handleChooseFile(item)}
                         disabled={analyzingItemId === item.id}
                         className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold rounded-xl shadow-md transition ${
                           item.status === "VERIFIED"
@@ -891,7 +961,7 @@ export function ClientStatusTracker({
                           </span>
                         </div>
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-black/30 border border-white/10">
-                          CONFIDENCE: {(item.aiVerification.confidenceScore * 100).toFixed(0)}%
+                          CONFIDENCE: {typeof item.aiVerification.confidenceScore === "number" ? `${(item.aiVerification.confidenceScore * 100).toFixed(0)}%` : "n/a"}
                         </span>
                       </div>
 
@@ -936,7 +1006,7 @@ export function ClientStatusTracker({
                 <h3 className="font-bold text-sm text-white font-mono">PRIVILEGED CHANNEL</h3>
               </div>
               <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20 flex items-center gap-1">
-                <Shield className="w-3 h-3" /> E2EE
+                <Shield className="w-3 h-3" /> SAVED LOCALLY
               </span>
             </div>
 

@@ -17,8 +17,11 @@ import {
   Lock,
   FileText,
   Download,
+  Trash2,
+  ArrowRight,
 } from "lucide-react";
 import type { MyCaseNavTab } from "../layout/MyCaseSidebar";
+import { practice, usePracticeData, formatLongDate, type DocumentRecord } from "../../lib/store/practiceStore";
 
 interface DocumentVaultProps {
   onNavigate: (tab: MyCaseNavTab) => void;
@@ -31,131 +34,89 @@ export function DocumentVault({ onNavigate, onOpenQuickAdd }: DocumentVaultProps
   const [auditLogNotice, setAuditLogNotice] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("ALL");
 
-  const [documents, setDocuments] = useState([
-    {
-      id: "doc-1",
-      name: "FY2025_Consolidated_Financial_Audit.pdf",
-      matter: "Apex Horizon Holdings LLC",
-      caseNumber: "MAT-2026-081",
-      category: "TAX",
-      uploadedBy: "Client Portal (Marcus Sterling)",
-      date: "Nov 02, 2026",
-      status: "VERIFIED",
-      detectedType: "Certified Balance Sheet & GAAP P&L",
-      confidence: 0.98,
-      maskedTaxId: "***-**-4912",
-      notes: "Audited reconciliation verified; officer signatures intact",
-    },
-    {
-      id: "doc-2",
-      name: "Delaware_Chancery_Motion_for_Injunction.pdf",
-      matter: "Meridian BioTech Corp",
-      caseNumber: "MAT-2026-118",
-      category: "LITIGATION",
-      uploadedBy: "David Ross, Esq.",
-      date: "Nov 08, 2026",
-      status: "VERIFIED",
-      detectedType: "Chancery Court Pleading & Motion",
-      confidence: 0.99,
-      maskedTaxId: null,
-      notes: "Bar formatting verified; caption aligned with local rules",
-    },
-    {
-      id: "doc-3",
-      name: "Form_W2_Summary_2025.pdf",
-      matter: "Apex Horizon Holdings LLC",
-      caseNumber: "MAT-2026-081",
-      category: "TAX",
-      uploadedBy: "Pending Verification",
-      date: "Nov 10, 2026",
-      status: "REJECTED",
-      detectedType: "Personal Auto Insurance Card (Geico)",
-      confidence: 0.99,
-      maskedTaxId: "***-**-1234",
-      notes: "Mismatch Flagged: Client uploaded auto insurance binder instead of Form W-2.",
-    },
-    {
-      id: "doc-4",
-      name: "Articles_of_Incorporation_Restated.pdf",
-      matter: "Sterling Global Ventures",
-      caseNumber: "MAT-2026-092",
-      category: "CORPORATE",
-      uploadedBy: "Eleanor Vance, Esq.",
-      date: "Oct 28, 2026",
-      status: "VERIFIED",
-      detectedType: "Delaware Certificate of Incorporation",
-      confidence: 0.97,
-      maskedTaxId: "***-**-8801",
-      notes: "State stamp verified",
-    },
-  ]);
+  const { documents, cases } = usePracticeData();
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const handleTogglePii = () => {
     if (maskPii) {
       setMaskPii(false);
-      setAuditLogNotice("Audit Log Entry #8821: Managing Partner unmasked Taxpayer SSN/EIN. Immutable timestamp recorded.");
+      setAuditLogNotice("Audit log entry recorded: taxpayer SSN/EIN fields were unmasked in the Document Vault.");
+      practice.logActivity({ actor: "Document Vault", action: "Unmasked taxpayer identifiers (audit logged)", target: "Document Vault", type: "DOCUMENT" });
       setTimeout(() => setAuditLogNotice(null), 4500);
     } else {
       setMaskPii(true);
     }
   };
 
+  const pickCase = (preferred: string) => cases.find((c) => c.caseNumber === preferred) || cases[0];
+
+  // Demo scenarios: add clearly-labelled sample files so you can see how each pre-flight result looks.
   const handleRunTestScenario = (type: "MISMATCH" | "BLURRY" | "VALID") => {
     if (type === "MISMATCH") {
-      setDocuments((prev) => [
-        {
-          id: `doc-${Date.now()}`,
-          name: "Auto_Insurance_Uploaded_Instead_Of_W2.pdf",
-          matter: "Sterling Global Ventures",
-          caseNumber: "MAT-2026-092",
-          category: "TAX",
-          uploadedBy: "Client Portal",
-          date: "Just now",
-          status: "REJECTED",
-          detectedType: "Personal Auto Insurance Card",
-          confidence: 0.99,
-          maskedTaxId: "***-**-1234",
-          notes: "Mismatch Flagged: Client uploaded auto insurance card, but Form W-2 Wage Summary was requested.",
-        },
-        ...prev,
-      ]);
+      const c = pickCase("MAT-2026-092");
+      practice.addDocument({
+        name: "DEMO_Auto_Insurance_Uploaded_Instead_Of_W2.pdf",
+        matter: c?.clientName || "Sample Client", caseNumber: c?.caseNumber || "DEMO", category: "TAX",
+        uploadedBy: "Client Portal (demo)", status: "REJECTED",
+        detectedType: "Personal Auto Insurance Card", confidence: 0.99, maskedTaxId: "***-**-1234",
+        notes: "DEMO — Mismatch Flagged: Client uploaded auto insurance card, but Form W-2 Wage Summary was requested.",
+      });
     } else if (type === "BLURRY") {
-      setDocuments((prev) => [
-        {
-          id: `doc-${Date.now()}`,
-          name: "Low_Res_Scanned_Operating_Agreement.pdf",
-          matter: "Acme Logistics LLC",
-          caseNumber: "MAT-2026-104",
-          category: "CORPORATE",
-          uploadedBy: "Client Mobile Upload",
-          date: "Just now",
-          status: "WARNING",
-          detectedType: "Low-Resolution Document Scan (84 DPI)",
-          confidence: 0.91,
-          maskedTaxId: "***-**-9012",
-          notes: "Blurry Scan Alert: Document text below 150-DPI statutory minimum. Signature block obscured.",
-        },
-        ...prev,
-      ]);
-    } else if (type === "VALID") {
-      setDocuments((prev) => [
-        {
-          id: `doc-${Date.now()}`,
-          name: "Form_1120S_U.S._Income_Tax_Return.pdf",
-          matter: "Apex Horizon Holdings LLC",
-          caseNumber: "MAT-2026-081",
-          category: "TAX",
-          uploadedBy: "Eleanor Vance, Esq., CPA",
-          date: "Just now",
-          status: "VERIFIED",
-          detectedType: "Form 1120-S S-Corporation Federal Return",
-          confidence: 0.99,
-          maskedTaxId: "***-**-4912",
-          notes: "Multimodal Gemini inspection passed. Schedule K-1 allocations verified.",
-        },
-        ...prev,
-      ]);
+      const c = pickCase("MAT-2026-104");
+      practice.addDocument({
+        name: "DEMO_Low_Res_Scanned_Operating_Agreement.pdf",
+        matter: c?.clientName || "Sample Client", caseNumber: c?.caseNumber || "DEMO", category: "CORPORATE",
+        uploadedBy: "Client Mobile Upload (demo)", status: "WARNING",
+        detectedType: "Low-Resolution Document Scan (84 DPI)", confidence: 0.91, maskedTaxId: "***-**-9012",
+        notes: "DEMO — Blurry Scan Alert: text below 150-DPI statutory minimum. Signature block obscured.",
+      });
+    } else {
+      const c = pickCase("MAT-2026-081");
+      practice.addDocument({
+        name: "DEMO_Form_1120S_U.S._Income_Tax_Return.pdf",
+        matter: c?.clientName || "Sample Client", caseNumber: c?.caseNumber || "DEMO", category: "TAX",
+        uploadedBy: "Eleanor Vance, Esq., CPA (demo)", status: "VERIFIED",
+        detectedType: "Form 1120-S S-Corporation Federal Return", confidence: 0.99, maskedTaxId: "***-**-4912",
+        notes: "DEMO — sample of a passing pre-flight inspection.",
+      });
     }
+  };
+
+  const triggerDownload = (filename: string, blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  /** Download the real file when it is stored here, otherwise an audit report for that record. */
+  const handleDownload = async (doc: DocumentRecord) => {
+    const dataUrl = doc.hasFile ? practice.getDocumentFile(doc.id) : null;
+    if (dataUrl) {
+      const blob = await (await fetch(dataUrl)).blob();
+      return triggerDownload(doc.name, blob);
+    }
+    const report = [
+      "LEXICORE DOCUMENT PRE-FLIGHT REPORT",
+      "===================================",
+      `File:           ${doc.name}`,
+      `Matter:         ${doc.caseNumber} — ${doc.matter}`,
+      `Category:       ${doc.category}`,
+      `Uploaded by:    ${doc.uploadedBy}`,
+      `Uploaded on:    ${formatLongDate(doc.date)}`,
+      `Status:         ${doc.status}`,
+      `Detected type:  ${doc.detectedType}`,
+      `Confidence:     ${doc.confidence == null ? "n/a" : Math.round(doc.confidence * 100) + "%"}`,
+      `Masked tax ID:  ${doc.maskedTaxId || "none"}`,
+      `Notes:          ${doc.notes}`,
+      "",
+      "The original file is not stored in this browser (it was larger than 700 KB, or this is a sample record).",
+    ].join("\n");
+    triggerDownload(`${doc.name.replace(/\.[^.]+$/, "")}_report.txt`, new Blob([report], { type: "text/plain" }));
   };
 
   const filteredDocs = documents.filter((doc) => {
@@ -305,6 +266,13 @@ export function DocumentVault({ onNavigate, onOpenQuickAdd }: DocumentVaultProps
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
+              {filteredDocs.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    No documents match. Use <b>+ Upload Document</b> to add one.
+                  </td>
+                </tr>
+              )}
               {filteredDocs.map((doc) => (
                 <tr key={doc.id} className="hover:bg-slate-800/40 transition">
                   <td className="py-3.5 px-4">
@@ -333,6 +301,11 @@ export function DocumentVault({ onNavigate, onOpenQuickAdd }: DocumentVaultProps
                         <AlertTriangle className="w-3 h-3" /> LOW-DPI
                       </span>
                     )}
+                    {doc.status === "PENDING_REVIEW" && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-slate-300 bg-slate-500/10 px-2 py-0.5 rounded-full border border-slate-500/30">
+                        <Clock className="w-3 h-3" /> PENDING REVIEW
+                      </span>
+                    )}
                     {doc.status === "REJECTED" && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full border border-rose-500/20">
                         <AlertCircle className="w-3 h-3" /> MISMATCH
@@ -353,17 +326,45 @@ export function DocumentVault({ onNavigate, onOpenQuickAdd }: DocumentVaultProps
                   </td>
 
                   <td className="py-3.5 px-4 font-mono text-slate-400 text-xs">
-                    {doc.date}
+                    {formatLongDate(doc.date)}
                   </td>
 
                   <td className="py-3.5 px-4 text-right">
-                    <button
-                      onClick={() => onNavigate("messages")}
-                      className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
-                      title="Inspect File in Matter Pipeline"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        onClick={() => handleDownload(doc)}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                        title={doc.hasFile ? "Download file" : "Download pre-flight report"}
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => onNavigate("messages")}
+                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                        title="Inspect File in Matter Pipeline"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                      {pendingDeleteId === doc.id ? (
+                        <button
+                          onClick={() => {
+                            practice.deleteDocument(doc.id);
+                            setPendingDeleteId(null);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition"
+                        >
+                          Confirm
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => setPendingDeleteId(doc.id)}
+                          className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition"
+                          title="Delete document"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -13,96 +13,34 @@ import {
   MapPin,
   ExternalLink,
   MessageSquare,
+  Trash2,
 } from "lucide-react";
 import type { ContactRecord } from "../../lib/types/lexicore";
 import type { MyCaseNavTab } from "../layout/MyCaseSidebar";
+import { practice, usePracticeData, clientRollup } from "../../lib/store/practiceStore";
 
 interface ContactDirectoryProps {
   onNavigate: (tab: MyCaseNavTab) => void;
   onOpenQuickAdd: (type: "CONTACT" | "CASE" | "TIME") => void;
 }
 
-const DEFAULT_CONTACTS: ContactRecord[] = [
-  {
-    id: "cnt-1",
-    name: "Marcus Sterling",
-    company: "Apex Horizon Holdings LLC",
-    email: "cfo@apexhorizon.com",
-    phone: "+1 (212) 555-0192",
-    contactType: "CLIENT",
-    activeCasesCount: 2,
-    trustBalance: 4200.0,
-    cityState: "New York, NY",
-    status: "ACTIVE",
-  },
-  {
-    id: "cnt-2",
-    name: "Helena Rostova",
-    company: "Sterling Global Ventures LLC",
-    email: "cfo@sterlingventures.com",
-    phone: "+1 (302) 555-0144",
-    contactType: "CLIENT",
-    activeCasesCount: 1,
-    trustBalance: 5000.0,
-    cityState: "Wilmington, DE",
-    status: "ACTIVE",
-  },
-  {
-    id: "cnt-3",
-    name: "Johnathan Miller",
-    company: "Acme Logistics Group",
-    email: "john@acmecorp.com",
-    phone: "+1 (312) 555-0188",
-    contactType: "CLIENT",
-    activeCasesCount: 1,
-    trustBalance: 2500.0,
-    cityState: "Chicago, IL",
-    status: "ACTIVE",
-  },
-  {
-    id: "cnt-4",
-    name: "Sarah Jenkins, Esq.",
-    company: "Cravath & Associates LLP",
-    email: "sjenkins@cravathmock.com",
-    phone: "+1 (212) 555-0177",
-    contactType: "OPPOSING_COUNSEL",
-    activeCasesCount: 1,
-    trustBalance: 0.0,
-    cityState: "New York, NY",
-    status: "ACTIVE",
-  },
-  {
-    id: "cnt-5",
-    name: "Hon. Robert King (Clerk Office)",
-    company: "Delaware Court of Chancery",
-    email: "clerk@courts.delaware.gov",
-    phone: "+1 (302) 555-0111",
-    contactType: "COURT_CLERK",
-    activeCasesCount: 3,
-    trustBalance: 0.0,
-    cityState: "Dover, DE",
-    status: "ACTIVE",
-  },
-  {
-    id: "cnt-6",
-    name: "Alexander Hayes",
-    company: "Vanguard Tech Seed Fund",
-    email: "alex@vanguardseed.io",
-    phone: "+1 (415) 555-0133",
-    contactType: "PROSPECT",
-    activeCasesCount: 0,
-    trustBalance: 0.0,
-    cityState: "San Francisco, CA",
-    status: "ACTIVE",
-  },
-];
-
 export function ContactDirectory({ onNavigate, onOpenQuickAdd }: ContactDirectoryProps) {
+  const { contacts, cases } = usePracticeData();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState<string>("ALL");
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
+  const openMatters = (contact: ContactRecord) => {
+    try {
+      sessionStorage.setItem("lexicore_case_search", contact.company || contact.name);
+    } catch {
+      /* ignore */
+    }
+    onNavigate("cases");
+  };
 
   const filteredContacts = useMemo(() => {
-    return DEFAULT_CONTACTS.filter((c) => {
+    return contacts.filter((c) => {
       const matchesSearch =
         c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         c.company.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -113,7 +51,7 @@ export function ContactDirectory({ onNavigate, onOpenQuickAdd }: ContactDirector
 
       return matchesSearch && matchesType;
     });
-  }, [searchTerm, selectedType]);
+  }, [contacts, searchTerm, selectedType]);
 
   const getTypeBadge = (type: ContactRecord["contactType"]) => {
     switch (type) {
@@ -125,6 +63,8 @@ export function ContactDirectory({ onNavigate, onOpenQuickAdd }: ContactDirector
         return { label: "Opposing Counsel", color: "bg-amber-500/10 text-amber-400 border-amber-500/30" };
       case "COURT_CLERK":
         return { label: "Court Clerk", color: "bg-purple-500/10 text-purple-400 border-purple-500/30" };
+      case "VENDOR":
+        return { label: "Vendor / Expert", color: "bg-blue-500/10 text-blue-400 border-blue-500/30" };
       default:
         return { label: type, color: "bg-slate-800 text-slate-400 border-white/10" };
     }
@@ -172,19 +112,29 @@ export function ContactDirectory({ onNavigate, onOpenQuickAdd }: ContactDirector
             onChange={(e) => setSelectedType(e.target.value)}
             className="bg-slate-900 border border-white/10 rounded-xl px-3 py-2 text-slate-300 font-medium focus:outline-none focus:border-purple-500"
           >
-            <option value="ALL">All Contact Types ({DEFAULT_CONTACTS.length})</option>
+            <option value="ALL">All Contact Types ({contacts.length})</option>
             <option value="CLIENT">Clients Only</option>
             <option value="PROSPECT">Prospects & Leads</option>
             <option value="OPPOSING_COUNSEL">Opposing Counsel</option>
             <option value="COURT_CLERK">Court Clerks</option>
+            <option value="VENDOR">Vendors & Experts</option>
           </select>
         </div>
       </div>
 
       {/* Contacts Grid */}
+      {filteredContacts.length === 0 && (
+        <div className="glass-panel p-10 rounded-2xl border border-white/10 text-center text-xs text-slate-400">
+          No contacts match your search.{" "}
+          <button onClick={() => { setSearchTerm(""); setSelectedType("ALL"); }} className="underline text-purple-300 hover:text-white">
+            Clear filters
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filteredContacts.map((contact) => {
           const typeBadge = getTypeBadge(contact.contactType);
+          const rollup = clientRollup(contact, cases);
 
           return (
             <div
@@ -211,15 +161,23 @@ export function ContactDirectory({ onNavigate, onOpenQuickAdd }: ContactDirector
               <div className="space-y-1.5 text-xs text-slate-300">
                 <div className="flex items-center gap-2 text-[11px] text-slate-400">
                   <Mail className="w-3.5 h-3.5 text-slate-500" />
-                  <span className="truncate">{contact.email}</span>
+                  {contact.email ? (
+                    <a href={`mailto:${contact.email}`} className="truncate hover:text-white hover:underline">{contact.email}</a>
+                  ) : (
+                    <span className="truncate text-slate-600">No email</span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-slate-400">
                   <Phone className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{contact.phone}</span>
+                  {contact.phone ? (
+                    <a href={`tel:${contact.phone.replace(/[^+\d]/g, "")}`} className="hover:text-white hover:underline">{contact.phone}</a>
+                  ) : (
+                    <span className="text-slate-600">No phone</span>
+                  )}
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-slate-400">
                   <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                  <span>{contact.cityState}</span>
+                  <span>{contact.cityState || <span className="text-slate-600">No location</span>}</span>
                 </div>
               </div>
 
@@ -228,24 +186,46 @@ export function ContactDirectory({ onNavigate, onOpenQuickAdd }: ContactDirector
                 <div>
                   <div className="text-[10px] font-mono text-slate-500">IOLTA ESCROW</div>
                   <div className="font-mono font-bold text-emerald-400 text-xs">
-                    ${contact.trustBalance.toFixed(2)}
+                    ${rollup.trust.toFixed(2)}
                   </div>
                 </div>
 
                 <div>
                   <div className="text-[10px] font-mono text-slate-500">ACTIVE CASES</div>
                   <div className="font-mono font-bold text-white text-xs">
-                    {contact.activeCasesCount} {contact.activeCasesCount === 1 ? "Matter" : "Matters"}
+                    {rollup.activeCases} {rollup.activeCases === 1 ? "Matter" : "Matters"}
                   </div>
                 </div>
 
-                <button
-                  onClick={() => onNavigate("cases")}
-                  className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
-                  title="View Client Matters"
-                >
-                  <Briefcase className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => openMatters(contact)}
+                    className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition"
+                    title="View Client Matters"
+                  >
+                    <Briefcase className="w-4 h-4" />
+                  </button>
+                  {pendingDeleteId === contact.id ? (
+                    <button
+                      onClick={() => {
+                        practice.deleteContact(contact.id);
+                        setPendingDeleteId(null);
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition"
+                      title="Click to permanently remove this contact"
+                    >
+                      Confirm
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setPendingDeleteId(contact.id)}
+                      className="p-2 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition"
+                      title="Remove contact"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );
