@@ -129,14 +129,12 @@ lexicore-suite/
 │   ├── api/documents/analyze/route.ts   # Gemini 2.5 Flash multimodal pre-flight route
 │   ├── globals.css                      # AI software styling & ambient glows
 │   ├── layout.tsx                       # Dark mode shell & metadata
-│   └── page.tsx                         # Main dashboard with LicenseGate wrapper
+│   └── page.tsx                         # Main dashboard
 ├── components/
-│   ├── auth/LicenseGate.tsx             # 3-Month SaaS license activation modal
 │   ├── billing/InvoiceGenerator.tsx     # Financial terminal & hardware print engine
 │   └── portal/ClientStatusTracker.tsx   # 5-stage matter pipeline & checklist
 ├── lib/
 │   ├── hooks/usePrinter.ts              # Tauri hardware & browser print hook
-│   ├── license/licenseValidator.ts      # SaaS license verification & storage
 │   └── types/lexicore.ts                # TypeScript domain contracts
 ├── prisma/
 │   └── schema.prisma                    # PostgreSQL + pgvector schema & IOLTA ledger
