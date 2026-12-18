@@ -12,14 +12,12 @@ import { InvoiceGenerator } from "../components/billing/InvoiceGenerator";
 import { ClientStatusTracker } from "../components/portal/ClientStatusTracker";
 import { QuickAddModal, QuickAddType, QuickAddPrefill } from "../components/modals/QuickAddModal";
 import { GlobalSearch } from "../components/layout/GlobalSearch";
-import { LicenseGate } from "../components/auth/LicenseGate";
 import { MultiUserAuthModal } from "../components/auth/MultiUserAuthModal";
 import {
   UserAccount,
   getActiveUserSession,
   setActiveUserSession,
 } from "../lib/auth/authStore";
-import type { LicenseInfo } from "../lib/license/licenseValidator";
 import {
   HardDrive,
   Sparkles,
@@ -35,7 +33,6 @@ import {
 export default function Home() {
   const [activeTab, setActiveTab] = useState<MyCaseNavTab>("dashboard");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [activeLicense, setActiveLicense] = useState<LicenseInfo | null>(null);
 
   // Multi-User State
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
@@ -132,7 +129,7 @@ export default function Home() {
   const isClientRole = currentUser?.role.startsWith("CLIENT_");
 
   return (
-    <LicenseGate activeLicense={activeLicense} onLicenseUpdate={setActiveLicense}>
+    <>
       <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans selection:bg-indigo-500/30 selection:text-white">
         {/* Main Application Shell: Sidebar + Content Area */}
         <div className="flex-1 flex overflow-hidden">
@@ -322,9 +319,7 @@ export default function Home() {
                     DATA SAVED IN THIS BROWSER
                   </span>
                   <span className="text-slate-700">|</span>
-                  <span className="text-indigo-400">ENTERPRISE SAAS MASTER LICENSE</span>
-                  <span className="text-slate-700">|</span>
-                  <span className="text-cyan-400">EXP: DEC 27, 2026</span>
+                  <span className="text-indigo-400">LEXICORE SUITE</span>
                 </div>
               </div>
             </footer>
@@ -359,6 +354,6 @@ export default function Home() {
           onSuccess={handleUserChange}
         />
       </div>
-    </LicenseGate>
+    </>
   );
 }
